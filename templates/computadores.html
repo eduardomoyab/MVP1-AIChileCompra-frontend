@@ -37,11 +37,16 @@
        hacia abajo -- se saca del flujo normal y se superpone en vez de
        empujar (ver helpIconHtml en category_wizard.js). */
     .help-q .help-pop {
-      position: absolute; top: calc(100% + 8px); left: 0; z-index: 30;
+      position: absolute; top: calc(100% + 8px); left: var(--pop-shift, 0px); z-index: 30;
+      /* Ancho explícito: el contenedor es el ícono (16px) y con solo
+         max-width el globo se encogía al ancho de una palabra. */
+      width: min(300px, calc(100vw - 32px));
+      /* No heredar el peso/espaciado del título donde va el ícono. */
+      font-weight: 400; letter-spacing: normal; text-transform: none; text-align: left; white-space: normal;
       box-shadow: 0 8px 24px -6px rgba(15,23,42,.18), 0 2px 6px rgba(15,23,42,.06);
     }
     .help-q .help-pop::before {
-      content: ''; position: absolute; top: -5px; left: 10px;
+      content: ''; position: absolute; top: -5px; left: calc(4px - var(--pop-shift, 0px));
       width: 9px; height: 9px; background: #fff;
       border-left: 1px solid #e2e8f0; border-top: 1px solid #e2e8f0; transform: rotate(45deg);
     }

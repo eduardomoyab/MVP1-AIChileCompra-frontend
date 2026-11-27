@@ -1235,6 +1235,16 @@ function textoScreenHtml() {
 // tone: 'neutral' (gris, default -- descripción de atributo) | 'info'
 // (azul -- aviso informativo, ej. match de procesador) | 'warn' (ámbar --
 // aviso que de verdad conviene no perderse, ej. sin coincidencia).
+// Corre el globo de ayuda hacia la izquierda si se saldría de la pantalla.
+function keepHelpPopInView(e) {
+  const details = e.target;
+  if (!details.open || !details.classList.contains('help-q')) return;
+  const pop = details.querySelector('.help-pop');
+  pop.style.setProperty('--pop-shift', '0px');
+  const overflow = pop.getBoundingClientRect().right - (document.documentElement.clientWidth - 16);
+  if (overflow > 0) pop.style.setProperty('--pop-shift', `${-Math.ceil(overflow)}px`);
+}
+
 function helpIconHtml(helpText, tone) {
   if (!helpText) return '';
   const dot = tone === 'info' ? 'border-brand-300 text-brand-600 hover:border-brand-500 hover:text-brand-700'
@@ -1247,7 +1257,7 @@ function helpIconHtml(helpText, tone) {
   // position:absolute -- se superpone, no empuja nada.
   return `<details class="help-q relative inline-block align-middle ml-1">
     <summary class="inline-flex items-center justify-center w-4 h-4 rounded-full border ${dot} text-[10px] font-semibold leading-none cursor-pointer select-none">?</summary>
-    <p class="help-pop text-[12px] ${text} leading-snug bg-white border border-slate-200 rounded-lg px-2.5 py-2 max-w-[240px]">${escapeHtml(helpText)}</p>
+    <p class="help-pop text-[12px] ${text} leading-snug bg-white border border-slate-200 rounded-lg px-3 py-2.5">${escapeHtml(helpText)}</p>
   </details>`;
 }
 
@@ -3514,6 +3524,7 @@ document.addEventListener('DOMContentLoaded', () => {
   bindCantidadInput();
   // revisados NO se carga de ningún lado -- arranca vacío siempre (ver nota junto a "let revisados = []").
   bindGlobalPriceDelegation();
+  document.addEventListener('toggle', keepHelpPopInView, true); // 'toggle' no burbujea: se captura
   backBtn.addEventListener('click', goBack);
   if (forwardBtn) forwardBtn.addEventListener('click', goForward);
   const historialTopBtn = document.querySelector('#wiz-progress-wrap [data-abrir-historial]');

@@ -1189,14 +1189,18 @@ function textoScreenHtml() {
         <p class="text-[12.5px] font-semibold text-emerald-800">Agregando la compra ${cart.length + 1} a este requerimiento</p>
         <p class="text-[11.5px] text-emerald-600 mt-0.5 leading-snug">Ya tienes ${cart.length} compra${cart.length === 1 ? '' : 's'} en tu cotización -- lo que describas acá se suma al mismo requerimiento.</p>
       </div>
-      <div class="flex-shrink-0 flex flex-col items-end gap-1">
-        <!-- Reporte real: "al presionar 'Agregar otro producto' no está la
-             opción de devolverse en caso de que se haya apretado por
-             equivocación" -- vuelve a abrir la última compra ya guardada
-             (mismo editCartItem que usa "Mi cotización"). -->
-        <button type="button" data-volver-ultima-compra class="text-[11px] font-medium text-emerald-700 hover:text-emerald-900 underline whitespace-nowrap">Volver a la compra anterior</button>
-        <button type="button" data-nuevo-requerimiento-completo class="text-[11px] font-medium text-emerald-700 hover:text-emerald-900 underline whitespace-nowrap">¿Requerimiento distinto?</button>
+      <button type="button" data-nuevo-requerimiento-completo class="flex-shrink-0 text-[11px] font-medium text-emerald-700 hover:text-emerald-900 underline whitespace-nowrap">¿Requerimiento distinto?</button>
+    </div>` : '';
+  // Reporte real: "al presionar 'Agregar otro producto' no está la opción de
+  // devolverse si se apretó por equivocación" -- el carrito ya permite
+  // editar cada compra, pero no se notaba. Aviso explícito al final.
+  const cartFooter = cart.length > 0 ? `
+    <div class="mt-4 flex flex-wrap items-center justify-between gap-3 bg-white border border-slate-200 rounded-xl px-5 py-4 shadow-sm">
+      <div class="min-w-0 flex-1">
+        <p class="text-[14px] font-semibold text-slate-800">¿Llegaste aquí por error o quieres cambiar algo?</p>
+        <p class="text-[12.5px] text-slate-500 mt-0.5 leading-snug">${cart.length === 1 ? 'Tu compra sigue guardada. Ábrela' : 'Tus compras siguen guardadas. Ábrelas'} y toca "Editar" en la que quieras modificar.</p>
       </div>
+      <button type="button" data-ver-mis-compras class="flex-shrink-0 px-4 py-2.5 bg-white border border-brand-300 hover:bg-brand-50 text-brand-700 text-[13px] font-semibold rounded-lg transition-colors">Ver mis compras (${cart.length})</button>
     </div>` : '';
   return inputScreenHtml({
     prefix: 'wiz',
@@ -1210,7 +1214,7 @@ function textoScreenHtml() {
       ...CONFIG.manualStart,
       title: `Paso 1 de ${TOTAL_STEPS} · ${CONFIG.manualStart.title}`,
     },
-  });
+  }) + cartFooter;
 }
 
 // Reporte real: "se ve muy verboso" -- el texto explicativo de cada
@@ -1905,11 +1909,8 @@ function bindScreenEvents() {
   });
   const nuevoRequerimientoCompleto = screenEl.querySelector('[data-nuevo-requerimiento-completo]');
   if (nuevoRequerimientoCompleto) nuevoRequerimientoCompleto.addEventListener('click', confirmarNuevoRequerimiento);
-  const volverUltimaCompra = screenEl.querySelector('[data-volver-ultima-compra]');
-  if (volverUltimaCompra) volverUltimaCompra.addEventListener('click', () => {
-    const last = cart[cart.length - 1];
-    if (last) editCartItem(last.id);
-  });
+  const verMisCompras = screenEl.querySelector('[data-ver-mis-compras]');
+  if (verMisCompras) verMisCompras.addEventListener('click', openCartPanel);
 
   screenEl.querySelectorAll('[data-edit-optional]').forEach(btn => {
     btn.addEventListener('click', () => { editingOptionalAttr = btn.dataset.editOptional; renderScreen(); });

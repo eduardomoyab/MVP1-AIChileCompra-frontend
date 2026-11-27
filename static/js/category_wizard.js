@@ -80,6 +80,9 @@ let detallesOpenGroup = null;
 // a qué paso volver al confirmar -- null = flujo normal (avanzar al
 // siguiente paso como siempre).
 let resumenReturnStep = null;
+// Texto del buscador de "modelo exacto" (cuadro secundario del paso) -- se
+// guarda porque marcar un modelo re-pinta la pantalla.
+let secondaryQuery = '';
 let clarifyNotice = null;       // {message, question} -- la IA no pudo resolver el primer paso core
 // Tras agregar una compra: pantalla de siguientes pasos en vez del formulario vacío.
 let addedNotice = null;     // { sid, updated, itemId } -- solo vale para el formulario (SESSION_ID) donde se agregó
@@ -852,6 +855,7 @@ function handleWizardEvent(data) {
 /* ── Transiciones entre pasos ─────────────────────────────────────── */
 
 function onAttrConfirmed(step) {
+  secondaryQuery = '';
   confirmedAttrs.add(step);
   forceChooseAttrs.delete(step);
   // Si se entró a este paso editando directo desde el resumen (ver
@@ -1294,15 +1298,50 @@ function stepScreenHtml(step) {
     </div>`;
 }
 
+const asList = (v) => Array.isArray(v) ? v : (v ? [v] : []);
+
+function stepSecondaryValues(step) {
+  const secAttr = (CONFIG.logicalSteps || {})[step]?.secondaryAttr;
+  return secAttr ? asList(ficha[secAttr]?.value) : [];
+}
+
+function isStepSecondaryAttr(attr) {
+  const step = currentStepIndex < CORE_STEPS.length ? CORE_STEPS[currentStepIndex] : null;
+  return !showingTextScreen && !!step && (CONFIG.logicalSteps || {})[step]?.secondaryAttr === attr;
+}
+
+// Reporte real: "puse i7 y si selecciono apenas uno pasa al siguiente
+// atributo". En el cuadro secundario, tocar un modelo solo lo marca o
+// desmarca (admite varios); se avanza con "Confirmar selección". Siempre se
+// manda como lista: con un string, el backend deriva linea_procesador de ese
+// primer modelo y la búsqueda excluiría modelos de otra línea.
+function toggleSecondaryValue(attr, value) {
+  const set = new Set(asList(ficha[attr]?.value));
+  set.has(value) ? set.delete(value) : set.add(value);
+  const next = set.size ? [...set] : null;
+  ficha[attr] = next ? { attribute: attr, value: next, source: 'user', normalized: true, score: 1 } : null;
+  manualUpdate(attr, next);
+  renderScreen();
+}
+
+function onChipPick(attr, value) {
+  if (isStepSecondaryAttr(attr)) toggleSecondaryValue(attr, value);
+  else pickValue(attr, value);
+}
+
 function secondaryAttrInputHtml(logical) {
   const secAttr = logical.secondaryAttr;
-  const current = ficha[secAttr]?.value;
+  const selected = asList(ficha[secAttr]?.value);
+  const selectedHtml = selected.map(v => `
+    <button type="button" data-secondary-remove="${escapeHtml(v)}" data-secondary-attr="${secAttr}" title="Quitar"
+            class="text-[11.5px] font-medium border rounded-full px-2.5 py-1 bg-brand-600 text-white border-brand-600">✓ ${escapeHtml(v)} ✕</button>`).join('');
   return `
     <div class="mt-4 pt-4 border-t border-slate-100">
       <label class="block text-[11px] text-slate-400 mb-1.5">${escapeHtml(logical.secondaryLabel)}</label>
+      ${selected.length ? `<div class="flex flex-wrap gap-1.5 mb-2">${selectedHtml}</div>` : ''}
       <input type="text" data-input="${secAttr}" autocomplete="off"
              placeholder="${escapeHtml(logical.secondaryPlaceholder || '')}"
-             value="${current ? escapeHtml(current) : ''}"
+             value="${escapeHtml(secondaryQuery)}"
              class="w-full text-[13.5px] bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-brand-500 focus:bg-white transition-all" />
       <div class="flex flex-wrap gap-1.5 mt-2 min-h-[22px]" data-chips="${secAttr}"></div>
     </div>`;
@@ -1386,7 +1425,7 @@ function chipsHtml(values, attr, { dropdown = false } = {}) {
     ? `<span class="text-[11px] text-slate-400 italic px-1 py-1">+${hidden} más -- escribe para buscar</span>`
     : '';
   return shown.map(v => {
-    const isSel = current != null && current === v.value;
+    const isSel = Array.isArray(current) ? current.includes(v.value) : (current != null && current === v.value);
     return `
     <button type="button" data-chip="${escapeHtml(v.value)}"
             class="facet-chip text-[11.5px] font-medium border rounded-full px-2.5 py-1 transition-colors ${isSel ? 'bg-brand-600 text-white border-brand-600' : 'bg-white text-slate-600 border-slate-200 hover:border-brand-300 hover:text-brand-700'}">
@@ -1409,7 +1448,7 @@ function multiChipsControlHtml(step, attr, meta) {
     <input type="text" data-multi-input="${attr}" autocomplete="off"
            placeholder="O escribe un valor y presiona Enter para agregarlo..."
            class="w-full text-[13.5px] bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 mb-3 focus:outline-none focus:ring-2 focus:ring-brand-500 focus:bg-white transition-all ${cachedChips ? '' : 'hidden'}" />
-    <button type="button" data-confirm-multi="${step}" class="w-full py-2.5 bg-brand-600 hover:bg-brand-700 text-white text-[13.5px] font-semibold rounded-lg transition-colors disabled:opacity-40 disabled:cursor-not-allowed" ${multiDraft[attr].size ? '' : 'disabled'}>Confirmar selección →</button>`;
+    <button type="button" data-confirm-multi="${step}" class="w-full py-2.5 bg-brand-600 hover:bg-brand-700 text-white text-[13.5px] font-semibold rounded-lg transition-colors disabled:opacity-40 disabled:cursor-not-allowed" ${multiDraft[attr].size || stepSecondaryValues(step).length ? '' : 'disabled'}>Confirmar selección →</button>`;
 }
 
 function multiChipsHtml(attr, values) {
@@ -1938,18 +1977,25 @@ function bindScreenEvents() {
   screenEl.querySelectorAll('[data-chip]').forEach(btn => {
     const container = btn.closest('[data-chips]');
     const attr = container ? container.dataset.chips : null;
-    if (attr) btn.addEventListener('click', () => pickValue(attr, btn.dataset.chip));
+    if (attr) btn.addEventListener('click', () => onChipPick(attr, btn.dataset.chip));
   });
   screenEl.querySelectorAll('[data-input]').forEach(input => {
     const attr = input.dataset.input;
     input.addEventListener('focus', () => ensureFacetsLoaded(attr), { once: true });
-    input.addEventListener('input', () => filterChipsFor(attr, input.value));
+    input.addEventListener('input', () => {
+      if (isStepSecondaryAttr(attr)) secondaryQuery = input.value;
+      filterChipsFor(attr, input.value);
+    });
+    if (isStepSecondaryAttr(attr) && secondaryQuery) filterChipsFor(attr, secondaryQuery);
     input.addEventListener('keydown', (e) => {
       if (e.key !== 'Enter' || !input.value.trim()) return;
       const typed = input.value.trim();
       if (!SINGLE_VALUE_ONLY_DICT_ATTRS.has(attr)) { pickValue(attr, typed); return; }
       const value = resolveExactValue(typed, validValuesCache[attr]);
-      if (value != null) pickValue(attr, value);
+      if (value != null && isStepSecondaryAttr(attr)) {
+        secondaryQuery = '';
+        if (!asList(ficha[attr]?.value).includes(value)) toggleSecondaryValue(attr, value);
+      } else if (value != null) pickValue(attr, value);
       else filterChipsFor(attr, typed); // texto a medias: quedan las sugerencias para tocarlas
     });
 
@@ -1968,6 +2014,10 @@ function bindScreenEvents() {
     }
   });
 
+  screenEl.querySelectorAll('[data-secondary-remove]').forEach(btn => {
+    btn.addEventListener('click', () => toggleSecondaryValue(btn.dataset.secondaryAttr, btn.dataset.secondaryRemove));
+  });
+
   // enum_multi
   screenEl.querySelectorAll('[data-multi-chip]').forEach(btn => {
     const container = btn.closest('[data-multi-chips]');
@@ -1980,7 +2030,7 @@ function bindScreenEvents() {
       container.innerHTML = multiChipsHtml(attr, facetsCache[attr] || []);
       bindMultiChipButtons(container);
       const confirmBtn = screenEl.querySelector(`[data-confirm-multi]`);
-      if (confirmBtn) confirmBtn.disabled = set.size === 0;
+      if (confirmBtn) confirmBtn.disabled = set.size === 0 && !stepSecondaryValues(confirmBtn.dataset.confirmMulti).length;
     });
   });
   screenEl.querySelectorAll('[data-multi-input]').forEach(input => {
@@ -2002,8 +2052,8 @@ function bindScreenEvents() {
       const step = btn.dataset.confirmMulti;
       const attr = stepPrimaryAttr(step);
       const arr = Array.from(multiDraft[attr] || []);
-      if (!arr.length) return;
-      pickValue(attr, arr.length === 1 ? arr[0] : arr);
+      if (arr.length) { pickValue(attr, arr.length === 1 ? arr[0] : arr); return; }
+      if (stepSecondaryValues(step).length) onAttrConfirmed(step);
     });
   });
 
@@ -2156,7 +2206,7 @@ function bindMultiChipButtons(container) {
         bindMultiChipButtons(container);
       }
       const confirmBtn = screenEl.querySelector(`[data-confirm-multi]`);
-      if (confirmBtn) confirmBtn.disabled = set.size === 0;
+      if (confirmBtn) confirmBtn.disabled = set.size === 0 && !stepSecondaryValues(confirmBtn.dataset.confirmMulti).length;
     });
   });
 }
@@ -2166,7 +2216,7 @@ function bindChipButtons(container) {
   container.querySelectorAll('[data-chip]').forEach(btn => {
     const c = btn.closest('[data-chips]');
     const attr = c ? c.dataset.chips : null;
-    if (attr) btn.addEventListener('click', () => pickValue(attr, btn.dataset.chip));
+    if (attr) btn.addEventListener('click', () => onChipPick(attr, btn.dataset.chip));
   });
 }
 
@@ -2819,6 +2869,7 @@ function resetWizardState() {
   rangeModeOverride.clear(); // si no, un toggle forzado en una compra se filtra a la siguiente (mismo attr, distinto ficha)
   detallesOpenGroup = null;
   resumenReturnStep = null;
+  secondaryQuery = '';
   clarifyNotice = null;
   currentTextoOriginal = '';
   draftCantidad = 1;

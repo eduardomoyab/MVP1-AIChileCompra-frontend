@@ -1570,6 +1570,18 @@ function detallesScreenHtml() {
 // uno para la búsqueda".
 const SINGLE_VALUE_ONLY_DICT_ATTRS = new Set(['procesador_principal']);
 
+// Reporte real: "puse un 9 en procesador específico y se me pasó al
+// siguiente" -- Enter guardaba "9" como modelo exacto. Devuelve el valor a
+// guardar, o null si lo escrito es solo un trozo de modelos del catálogo.
+// Un modelo completo que no esté en la lista se sigue aceptando.
+function resolveExactValue(typed, options) {
+  const q = typed.toLowerCase();
+  const exact = (options || []).find(o => o.toLowerCase() === q);
+  if (exact) return exact;
+  if (typed.length < 4 || (options || []).some(o => o.toLowerCase().includes(q))) return null;
+  return typed;
+}
+
 // "Otro" es un valor real y necesario en el esquema (el extractor de IA lo
 // usa para clasificar texto que no describe ningún computador -- ver
 // handleOffTopicProduct), pero nunca debe ofrecerse como opción elegible a
@@ -1933,7 +1945,12 @@ function bindScreenEvents() {
     input.addEventListener('focus', () => ensureFacetsLoaded(attr), { once: true });
     input.addEventListener('input', () => filterChipsFor(attr, input.value));
     input.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' && input.value.trim()) pickValue(attr, input.value.trim());
+      if (e.key !== 'Enter' || !input.value.trim()) return;
+      const typed = input.value.trim();
+      if (!SINGLE_VALUE_ONLY_DICT_ATTRS.has(attr)) { pickValue(attr, typed); return; }
+      const value = resolveExactValue(typed, validValuesCache[attr]);
+      if (value != null) pickValue(attr, value);
+      else filterChipsFor(attr, typed); // texto a medias: quedan las sugerencias para tocarlas
     });
 
     // Modo dropdown (ver chipsHtml/filterChipsFor): el contenedor de

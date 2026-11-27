@@ -1165,6 +1165,15 @@ function addedScreenHtml() {
           </div>
           <button type="button" data-resumen-action class="flex-shrink-0 px-4 py-2.5 bg-brand-600 hover:bg-brand-700 text-white text-[12.5px] font-semibold rounded-lg transition-colors whitespace-nowrap shadow-sm">Ver resumen ejecutivo</button>
         </div>
+
+        <!-- 4. Ver/editar lo ya agregado -- el carrito ya permitía editar, pero no se notaba desde acá -->
+        <div class="flex items-center justify-between gap-4 border border-slate-200 rounded-xl px-5 py-4">
+          <div class="min-w-0">
+            <p class="text-[14px] font-semibold text-slate-800">¿Quieres cambiar algo?</p>
+            <p class="text-[12.5px] text-slate-500 mt-1 leading-relaxed">Abre tus compras y toca "Editar" en la que quieras modificar.</p>
+          </div>
+          <button type="button" data-ver-mis-compras class="flex-shrink-0 px-4 py-2.5 bg-white border border-brand-300 hover:bg-brand-50 text-brand-700 text-[12.5px] font-semibold rounded-lg transition-colors whitespace-nowrap">Ver mis compras (${n})</button>
+        </div>
       </div>
 
       <button type="button" data-nuevo-requerimiento-completo class="mt-4 text-[11.5px] font-medium text-slate-400 hover:text-slate-700 underline">¿Requerimiento distinto?</button>

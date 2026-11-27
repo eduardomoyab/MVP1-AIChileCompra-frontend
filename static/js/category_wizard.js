@@ -322,7 +322,11 @@ function openModal(innerHtml, { wide = false } = {}) {
 function handleHistorialClick(e) {
   const historialResume = e.target.closest('[data-historial-resume]');
   if (historialResume) {
-    resumeSession(historialResume.dataset.historialResume);
+    const sid = historialResume.dataset.historialResume;
+    if (sid === SESSION_ID && !showingTextScreen) return true; // ya es el activo
+    dMarkHistActive(sid);
+    screenEl.innerHTML = loadingScreenHtml('Retomando tu formulario...');
+    resumeSession(sid);
     return true;
   }
   const historialRename = e.target.closest('[data-historial-rename]');
@@ -616,36 +620,68 @@ function nuevoFormulario() {
 // en el template) -- misma data que el modal (openHistorial, mobile), pero
 // renderizada como lista compacta siempre visible, con el formulario activo
 // resaltado (comparando contra SESSION_ID).
+// Rediseño D: la barra lateral es oscura (ver rediseno_d.css, clases d-hist).
+// Mismos data-historial-* de siempre -- handleHistorialClick no cambia.
 function historialSidebarItemsHtml(sessions) {
   if (!sessions.length) {
-    return `<p class="px-2 py-2 text-[12px] text-slate-400">Tus formularios se guardan solos a medida que los completas.</p>`;
+    return `<p class="d-side-empty">Tus formularios se guardan solos a medida que los completas.</p>`;
   }
   return sessions.map(s => {
     const active = s.session_id === SESSION_ID;
     return `
-    <div class="group flex items-center gap-1 rounded-lg px-2 py-2 transition-colors ${active ? 'bg-brand-50' : 'hover:bg-slate-100'}" data-historial-item="${escapeHtml(s.session_id)}">
-      <button type="button" data-historial-resume="${escapeHtml(s.session_id)}" class="min-w-0 flex-1 text-left">
-        <p class="text-[12.5px] font-medium truncate ${active ? 'text-brand-700' : 'text-slate-600'}">${escapeHtml(s.title)}</p>
-        <p class="text-[10.5px] text-slate-400">${escapeHtml(formatFechaCorta(s.updated_at))}${s.n_compras ? ` · ${s.n_compras} compra${s.n_compras === 1 ? '' : 's'}` : ''}</p>
+    <div class="d-hist ${active ? 'is-active' : ''}" data-historial-item="${escapeHtml(s.session_id)}">
+      <button type="button" data-historial-resume="${escapeHtml(s.session_id)}" class="d-hist-main" ${active ? 'aria-current="true"' : ''}>
+        <span class="d-hist-title">${escapeHtml(s.title)}</span>
+        <span class="d-hist-meta">${escapeHtml(formatFechaCorta(s.updated_at))}${s.n_compras ? ` · ${s.n_compras} compra${s.n_compras === 1 ? '' : 's'}` : ''}</span>
       </button>
-      <button type="button" data-historial-rename="${escapeHtml(s.session_id)}" aria-label="Renombrar" class="w-6 h-6 flex-shrink-0 flex items-center justify-center rounded-md text-slate-300 opacity-0 group-hover:opacity-100 hover:text-brand-600 hover:bg-brand-100 transition-opacity">
-        <svg class="w-3 h-3" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828z"/></svg>
+      <button type="button" data-historial-rename="${escapeHtml(s.session_id)}" aria-label="Renombrar" title="Renombrar" class="d-hist-act">
+        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 20h4L19 9l-4-4L4 16v4z"/></svg>
       </button>
-      <button type="button" data-historial-delete="${escapeHtml(s.session_id)}" aria-label="Eliminar" class="w-6 h-6 flex-shrink-0 flex items-center justify-center rounded-md text-slate-300 opacity-0 group-hover:opacity-100 hover:text-red-500 hover:bg-red-100 transition-opacity">
-        <svg class="w-3 h-3" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
+      <button type="button" data-historial-delete="${escapeHtml(s.session_id)}" aria-label="Eliminar" title="Eliminar" class="d-hist-act is-del">
+        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
       </button>
     </div>`;
   }).join('');
 }
 
+// Barra superior del rediseño: nombre del formulario activo (el mismo título
+// que muestra el historial), conteo de compras y el botón de resumen
+// ejecutivo, que solo tiene sentido con al menos una compra (openResumen()
+// ya no hace nada con el carrito vacío -- acá se muestra deshabilitado y con
+// la razón, en vez de un botón que no responde).
+function updateTopBar() {
+  const titleEl = document.getElementById('d-req-title');
+  if (!titleEl) return;
+  const s = _historialSessions.find(x => x.session_id === SESSION_ID);
+  titleEl.textContent = s ? s.title : 'Formulario nuevo';
+  const rename = document.getElementById('d-req-rename');
+  if (rename) {
+    rename.classList.toggle('hidden', !s);
+    rename.dataset.historialRename = SESSION_ID;
+  }
+  const n = cart.length;
+  const countEl = document.getElementById('d-top-count');
+  if (countEl) countEl.textContent = `${n} compra${n === 1 ? '' : 's'}`;
+  const nEl = document.getElementById('d-top-cart-n');
+  if (nEl) nEl.textContent = String(n);
+  const rs = document.getElementById('d-top-resumen');
+  if (rs) {
+    rs.disabled = n === 0;
+    rs.title = n === 0
+      ? 'Agrega al menos una compra para ver el resumen ejecutivo de este requerimiento'
+      : 'Totales, precios de mercado y proveedores de este requerimiento';
+  }
+}
+
 function renderHistorySidebar() {
   const list = document.getElementById('wiz-history-list');
-  if (!list) return; // siempre existe en el DOM (solo se oculta por CSS bajo lg), esto es defensivo
-  apiFetch(`/api/categories/${CONFIG.slug}/sessions`, { headers: _headers() })
+  if (!list) return Promise.resolve(); // siempre existe en el DOM (solo se oculta por CSS bajo lg), esto es defensivo
+  return apiFetch(`/api/categories/${CONFIG.slug}/sessions`, { headers: _headers() })
     .then(r => r && r.ok ? r.json() : null)
     .then(data => {
       _historialSessions = data?.sessions || [];
       list.innerHTML = historialSidebarItemsHtml(_historialSessions);
+      updateTopBar();
     })
     .catch(() => {
       list.innerHTML = `<p class="px-2 py-2 text-[12px] text-red-400">No se pudo cargar el historial.</p>`;
@@ -714,6 +750,7 @@ function analizar() {
   icon.classList.add('animate-spin');
   hint.textContent = 'Analizando...';
   analyzingNow = true;
+  renderDocPreview(); // rediseño D: el documento muestra el borrador armándose desde ya
   showAnalyzing(btn, [
     'Leyendo tu requerimiento...',
     'Identificando tipo de equipo y especificaciones...',
@@ -799,6 +836,10 @@ function handleWizardEvent(data) {
         handleOffTopicProduct();
         break;
       }
+      // Mientras se analiza el texto la pantalla no se repinta (ver
+      // analyzingNow), pero el documento sí: se va armando a medida que
+      // la IA completa atributos.
+      if (analyzingNow) renderDocPreview();
       renderScreen();
       break;
     case 'cantidad_update':
@@ -1011,39 +1052,104 @@ function clearAttrFromSummary(attr) {
 
 /* ── Barra de progreso + precio mini ───────────────────────────────── */
 
+// Rediseño D: en vez de segmentos sin nombre, cuatro etapas con nombre
+// (Describir · Ficha técnica · Detalles · Precios y cotización), siempre a
+// la vista -- también en la pantalla de texto, para que se entienda desde el
+// inicio cuánto falta. Cada etapa ya alcanzada se puede tocar para ir directo.
+function wizardStage() {
+  if (showingTextScreen) return (addedNotice && addedNotice.sid === SESSION_ID && cart.length) ? 4 : 0;
+  if (currentStepIndex < CORE_STEPS.length) return 1;
+  if (currentStepIndex === OPTIONAL_STEP_INDEX) return 2;
+  return 3;
+}
+
 function updateProgressBar() {
-  if (showingTextScreen) {
-    progressWrap.classList.add('hidden');
-    return;
-  }
   progressWrap.classList.remove('hidden');
-  const segs = [];
-  for (let i = 0; i < TOTAL_STEPS; i++) {
-    let cls = 'bg-slate-200';
-    if (i < currentStepIndex) cls = 'bg-brand-800';
-    else if (i === currentStepIndex) cls = 'bg-brand-600';
-    segs.push(`<div class="h-1 flex-1 rounded-full ${cls} transition-colors"></div>`);
-  }
-  progressSegments.innerHTML = segs.join('');
+  const stage = wizardStage();
+  const hasDraft = CORE_STEPS.length > 0 && hasAttrValue(stepPrimaryAttr(CORE_STEPS[0]));
+  const labels = ['Describir', 'Ficha técnica', 'Detalles', 'Precios y cotización'];
+  progressSegments.innerHTML = labels.map((label, i) => {
+    const done = i < stage;
+    const active = i === stage;
+    const reachable = i === 0 || hasDraft;
+    return `${i ? '<span class="d-step-sep" aria-hidden="true"></span>' : ''}
+      <button type="button" data-goto-stage="${i}" class="d-step ${active ? 'is-active' : ''} ${done ? 'is-done' : ''}" ${reachable && !active ? '' : 'disabled'} ${active ? 'aria-current="step"' : ''}>
+        <span class="d-step-n">${done ? '✓' : i + 1}</span><span class="d-step-label">${label}</span>
+      </button>`;
+  }).join('');
+  if (backBtn) backBtn.disabled = showingTextScreen;
   // Guardado por si el HTML servido (cacheado, o un template que no haya
   // adoptado el botón todavía) no trae #wiz-forward-btn -- sin esto, un
   // TypeError acá arriba (forwardBtn null) aborta TODO renderScreen() en
   // seco (esto corre antes de pintar la pantalla), con cualquier otro
   // control de esa pantalla "sin responder" como síntoma, no solo este botón.
-  if (forwardBtn) forwardBtn.disabled = currentStepIndex >= TOTAL_STEPS;
+  if (forwardBtn) forwardBtn.disabled = showingTextScreen || currentStepIndex >= TOTAL_STEPS;
+}
+
+function gotoStage(i) {
+  if (!SCHEMA) return;
+  resumenReturnStep = null;
+  editingOptionalAttr = null;
+  if (i === 0) { goToTextScreen(); return; }
+  showingTextScreen = false;
+  addedNotice = null;
+  if (i === 1) {
+    const firstUnfilled = CORE_STEPS.findIndex(s => !hasAttrValue(stepPrimaryAttr(s)));
+    gotoStep(firstUnfilled === -1 ? 0 : firstUnfilled);
+    return;
+  }
+  currentStepIndex = i === 2 ? OPTIONAL_STEP_INDEX : TOTAL_STEPS;
+  renderScreen();
+}
+
+function goToTextScreen() {
+  resumenReturnStep = null;
+  showingTextScreen = true;
+  renderScreen();
+}
+
+// Salto directo a un atributo de la ficha (filas del acordeón). Igual que
+// goBack(): si el paso ya estaba confirmado se vuelve a mostrar el selector
+// (no la tarjeta "sugerido por IA"), para poder cambiarlo de inmediato.
+function gotoStep(i) {
+  resumenReturnStep = null;
+  editingOptionalAttr = null;
+  if (i >= CORE_STEPS.length) { currentStepIndex = i; renderScreen(); return; }
+  const step = CORE_STEPS[i];
+  if (confirmedAttrs.has(step)) { confirmedAttrs.delete(step); forceChooseAttrs.add(step); }
+  currentStepIndex = i;
+  renderScreen();
+  refreshFacetsFor([step]);
+}
+
+// "Confirmar todo lo detectado": acepta de una vez los atributos clave que la
+// IA ya completó, en vez de confirmarlos de a uno. Se para en el primer
+// atributo clave que siga vacío; si no falta ninguno, pasa a Detalles.
+function confirmAllAi() {
+  CORE_STEPS.forEach(step => {
+    const f = ficha[stepPrimaryAttr(step)];
+    if (f && f.value != null && f.value !== '' && f.source === 'ai') { confirmedAttrs.add(step); forceChooseAttrs.delete(step); }
+  });
+  const firstUnfilled = CORE_STEPS.findIndex(s => !hasAttrValue(stepPrimaryAttr(s)));
+  resumenReturnStep = null;
+  currentStepIndex = firstUnfilled === -1 ? OPTIONAL_STEP_INDEX : firstUnfilled;
+  renderScreen();
+  if (firstUnfilled !== -1) refreshFacetsFor([CORE_STEPS[firstUnfilled]]);
 }
 
 function renderPriceMini() {
   if (showingTextScreen || !priceData || priceStat(priceData, 'median') == null) {
     priceMiniEl.classList.add('hidden');
   } else {
-    priceMiniEl.textContent = formatCLP(priceStat(priceData, 'median'));
+    priceMiniEl.innerHTML = `<small>Ref.</small>${escapeHtml(formatCLP(priceStat(priceData, 'median')))}`;
+    priceMiniEl.title = 'Precio unitario de referencia (mediana Compra Ágil, IVA incluido)';
     priceMiniEl.classList.remove('hidden');
   }
 }
 
 /* ── Render de la pantalla activa ──────────────────────────────────── */
 
+let _lastScreenKey = null;
 function renderScreen() {
   if (analyzingNow) return;
   updateProgressBar();
@@ -1054,13 +1160,21 @@ function renderScreen() {
   if (showingTextScreen) {
     html = (addedNotice && addedNotice.sid === SESSION_ID && cart.length) ? addedScreenHtml() : textoScreenHtml();
   } else if (currentStepIndex < CORE_STEPS.length) {
-    html = stepScreenHtml(CORE_STEPS[currentStepIndex]);
+    html = fichaAccordionHtml(stepScreenHtml(CORE_STEPS[currentStepIndex]));
   } else if (currentStepIndex === OPTIONAL_STEP_INDEX) {
-    html = editingOptionalAttr ? optionalAttrEditScreenHtml(editingOptionalAttr) : detallesScreenHtml();
+    html = fichaAccordionHtml(editingOptionalAttr ? optionalAttrEditScreenHtml(editingOptionalAttr) : detallesScreenHtml());
   } else {
     html = resumenScreenHtml();
   }
 
+  // Rediseño D: al cambiar de etapa/atributo se vuelve arriba (el área de
+  // trabajo tiene su propio scroll y conservaba la posición anterior).
+  const screenKey = showingTextScreen ? `t${addedNotice ? 'a' : ''}` : `${currentStepIndex}:${editingOptionalAttr || ''}`;
+  if (screenKey !== _lastScreenKey) {
+    const body = screenEl.closest('.d-body');
+    if (body) body.scrollTop = 0;
+    _lastScreenKey = screenKey;
+  }
   screenEl.classList.add('wiz-screen-enter');
   screenEl.innerHTML = html;
   void screenEl.offsetWidth;
@@ -1086,6 +1200,95 @@ function renderScreen() {
     loadPrice();
     renderRevisadosPanel();
   }
+}
+
+/* ── Ficha en acordeón (rediseño D) ───────────────────────────────────
+   Reporte: "quedó muy verbosa" (por eso los atributos clave se completan de
+   a uno), pero una pantalla entera por atributo desperdicia espacio y no deja
+   ver el conjunto. Acá la ficha completa queda a la vista como filas de una
+   línea, y solo el atributo en curso se abre con su control: lo ya resuelto
+   arriba, lo que falta abajo (con lo que la IA haya detectado). El control
+   abierto es exactamente el mismo de antes (stepScreenHtml /
+   detallesScreenHtml), así que todos sus data-* y flujos siguen igual. */
+function faBadge(source) {
+  const lbl = { ai: 'IA', user: 'Tú', complement: 'Auto' }[source];
+  return lbl ? `<span class="fa-badge ${source}">${lbl}</span>` : '';
+}
+
+function coreRowHtml(step, i) {
+  const attr = stepPrimaryAttr(step);
+  const f = ficha[attr];
+  const has = hasAttrValue(attr);
+  const secVals = stepSecondaryValues(step);
+  const aiPending = has && f.source === 'ai' && !confirmedAttrs.has(step);
+  const done = has && !aiPending;
+  let valHtml = has ? escapeHtml(attrValueText(attr, f.value)) : `<span class="fa-empty">${i < currentStepIndex ? 'Sin definir (opcional)' : 'Por definir'}</span>`;
+  if (secVals.length) valHtml += ` <span class="text-slate-500">· modelo ${escapeHtml(secVals.join(' o '))}</span>`;
+  const cta = done ? 'Cambiar' : aiPending ? 'Revisar' : 'Definir';
+  return `
+    <button type="button" data-goto-step="${i}" class="fa-row ${done ? 'is-done' : 'is-pending'}">
+      <span class="fa-n">${done ? '✓' : i + 1}</span>
+      <span class="fa-lbl">${escapeHtml(stepLabel(step))}</span>
+      <span class="fa-val">${valHtml}</span>
+      ${has ? faBadge(f.source) : ''}
+      <span class="fa-cta">${cta}</span>
+    </button>`;
+}
+
+function optionalRowHtml() {
+  // El modelo exacto (secondaryAttr de un paso lógico) ya se muestra en la
+  // fila de su paso -- no repetirlo acá.
+  const secAttrs = new Set(Object.values(CONFIG.logicalSteps || {}).map(l => l.secondaryAttr).filter(Boolean));
+  const filled = OPTIONAL_ATTRS.filter(a => hasAttrValue(a) && !secAttrs.has(a));
+  const summary = filled.length
+    ? escapeHtml(filled.slice(0, 3).map(a => attrValueText(a, ficha[a].value)).join(' · ') + (filled.length > 3 ? ` · +${filled.length - 3}` : ''))
+    : '<span class="fa-empty">Marca, sistema operativo, disco, pantalla… (opcional)</span>';
+  const reached = currentStepIndex > OPTIONAL_STEP_INDEX;
+  return `
+    <button type="button" data-goto-step="${OPTIONAL_STEP_INDEX}" class="fa-row ${reached || filled.length ? 'is-done' : 'is-pending'}">
+      <span class="fa-n">${reached || filled.length ? '✓' : CORE_STEPS.length + 1}</span>
+      <span class="fa-lbl">Detalles opcionales</span>
+      <span class="fa-val">${summary}</span>
+      <span class="fa-cta">${filled.length ? `${filled.length} de ${OPTIONAL_ATTRS.length}` : 'Agregar'}</span>
+    </button>`;
+}
+
+function fichaAccordionHtml(innerHtml) {
+  const editIdx = editingItemId ? cart.findIndex(i => i.id === editingItemId) : -1;
+  const num = String((editIdx >= 0 ? editIdx : cart.length) + 1).padStart(2, '0');
+  const filled = CORE_STEPS.filter(s => hasAttrValue(stepPrimaryAttr(s))).length;
+  const aiPending = CORE_STEPS.filter(s => {
+    const f = ficha[stepPrimaryAttr(s)];
+    return f && f.value != null && f.value !== '' && f.source === 'ai' && !confirmedAttrs.has(s);
+  });
+  const aiBar = (aiPending.length >= 2 && currentStepIndex < CORE_STEPS.length) ? `
+    <div class="fa-ai">
+      <span>La IA completó <b>${aiPending.length} atributos clave</b> desde tu descripción. Revísalos de a uno o acéptalos de una vez.</span>
+      <button type="button" data-confirm-all-ai>Confirmar todo lo detectado</button>
+    </div>` : '';
+  const open = `<div class="fa-open">${innerHtml}</div>`;
+  const rows = CORE_STEPS.map((step, i) => i === currentStepIndex ? open : coreRowHtml(step, i)).join('');
+  const optRow = currentStepIndex === OPTIONAL_STEP_INDEX ? open : optionalRowHtml();
+  const median = priceData ? priceStat(priceData, 'median') : null;
+  return `
+    <div class="fa">
+      <div class="fa-head">
+        <div>
+          <h2>${editIdx >= 0 ? `Editando la compra ${num}` : `Ficha técnica · compra ${num}`}</h2>
+          <p>Lo detectado por la IA queda marcado. Toca cualquier fila para cambiarla.</p>
+        </div>
+        <span class="fa-prog">${filled}/${CORE_STEPS.length}<i><b style="width:${CORE_STEPS.length ? (filled / CORE_STEPS.length * 100) : 0}%"></b></i></span>
+      </div>
+      ${aiBar}
+      ${rows}
+      ${optRow}
+      <button type="button" data-goto-stage="3" class="fa-row is-pending">
+        <span class="fa-n">${CORE_STEPS.length + 2}</span>
+        <span class="fa-lbl">Precios y cotización</span>
+        <span class="fa-val">${median != null ? `Referencia <b class="mono">${escapeHtml(formatCLP(median))}</b> por unidad` : '<span class="fa-empty">Convenio Marco y Compra Ágil</span>'}</span>
+        <span class="fa-cta">Ver precios</span>
+      </button>
+    </div>`;
 }
 
 // Pantalla mínima mientras se retoma el formulario de esta pestaña al
@@ -1142,17 +1345,17 @@ function addedScreenHtml() {
         <!-- 2. PDF -- rojo (documento para subir a ChileCompra), ícono de archivo -->
         <div class="flex items-center justify-between gap-4 border border-slate-200 rounded-xl px-5 py-4">
           <div class="min-w-0 flex items-center gap-3">
-            <span class="w-9 h-9 rounded-lg bg-red-50 text-red-600 flex items-center justify-center flex-shrink-0">
+            <span class="w-9 h-9 rounded-lg bg-slate-100 text-slate-700 flex items-center justify-center flex-shrink-0">
               <svg class="w-[18px] h-[18px]" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
             </span>
             <div class="min-w-0">
               <p class="text-[14px] font-semibold text-slate-800">Subir a ChileCompra</p>
-              <p class="text-[12.5px] text-slate-500 mt-1 leading-relaxed">Descarga el documento técnico en PDF, listo para publicar como requerimiento -- sin precios ni información interna.</p>
+              <p class="text-[12.5px] text-slate-500 mt-1 leading-relaxed">Descarga el informe técnico en PDF o Word, listo para publicar como requerimiento -- sin precios ni información interna.</p>
             </div>
           </div>
-          <button type="button" data-pdf-action class="flex-shrink-0 inline-flex items-center gap-1.5 px-4 py-2.5 bg-red-600 hover:bg-red-700 text-white text-[12.5px] font-semibold rounded-lg transition-colors whitespace-nowrap disabled:opacity-50 disabled:cursor-not-allowed">
+          <button type="button" data-pdf-action class="flex-shrink-0 inline-flex items-center gap-1.5 px-4 py-2.5 bg-[#0b1a2e] hover:bg-[#13294a] text-white text-[12.5px] font-semibold rounded-lg transition-colors whitespace-nowrap disabled:opacity-50 disabled:cursor-not-allowed">
             <svg data-pdf-spin-icon class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H8a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
-            Descargar PDF
+            Descargar informe técnico
           </button>
         </div>
 
@@ -1211,9 +1414,10 @@ function textoScreenHtml() {
       </div>
       <button type="button" data-ver-mis-compras class="flex-shrink-0 px-4 py-2.5 bg-white border border-brand-300 hover:bg-brand-50 text-brand-700 text-[13px] font-semibold rounded-lg transition-colors">Ver mis compras (${cart.length})</button>
     </div>` : '';
-  return inputScreenHtml({
+  return `<div class="d-input">${inputScreenHtml({
     prefix: 'wiz',
     title: CONFIG.introTitle,
+    hideStepper: true,
     mode: inputMode,
     bannersHtml: offTopicBanner + continuingBanner,
     helper: CONFIG.inputHelper,
@@ -1221,9 +1425,9 @@ function textoScreenHtml() {
     guide: CONFIG.guide,
     manual: CONFIG.manualStart && {
       ...CONFIG.manualStart,
-      title: `Paso 1 de ${TOTAL_STEPS} · ${CONFIG.manualStart.title}`,
+      title: CONFIG.manualStart.title,
     },
-  }) + cartFooter;
+  })}</div>` + cartFooter;
 }
 
 // Reporte real: "se ve muy verboso" -- el texto explicativo de cada
@@ -1281,17 +1485,28 @@ function stepScreenHtml(step) {
       ${clarifyNotice.question ? `<p class="text-[12px] text-amber-700 mt-1">${escapeHtml(clarifyNotice.question)}</p>` : ''}
     </div>` : '';
 
+  // Rediseño D: la sugerencia de la IA va en una sola franja (valor +
+  // Confirmar / Elegir otro) dentro de la fila abierta del acordeón -- antes
+  // ocupaba media pantalla con el valor en 26 px. Mismos data-confirm /
+  // data-choose de siempre.
   if (hasAiPending) {
+    const secVals = stepSecondaryValues(step);
     return `
       <div class="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm">
         ${notice}
-        <span class="inline-flex items-center text-[10.5px] font-semibold text-brand-700 bg-brand-50 border border-brand-100 rounded-full px-2.5 py-1 mb-3">Sugerido por IA</span>
-        <h2 class="text-[22px] font-semibold text-brand-800 tracking-tight mb-4">${stepLabel(step)}${helpIconHtml(meta.help_text)}</h2>
-        <p class="text-[26px] font-semibold text-slate-900 tracking-tight mb-1">${escapeHtml(attrValueText(attr, current.value))}</p>
-        ${current.gama_note ? `<p class="text-[12px] text-brand-600 leading-snug mb-6">${escapeHtml(current.gama_note)}</p>` : '<div class="mb-6"></div>'}
-        <div class="flex items-center gap-3">
-          <button type="button" data-confirm="${step}" class="flex-1 py-2.5 bg-brand-600 hover:bg-brand-700 text-white text-[13.5px] font-semibold rounded-lg transition-colors">Confirmar</button>
-          <button type="button" data-choose="${step}" class="text-[13px] font-medium text-slate-500 hover:text-brand-700 transition-colors">Elegir otro</button>
+        <div class="flex items-center gap-2.5 mb-3">
+          <span class="step-badge">${CORE_STEPS.indexOf(step) + 1}</span>
+          <p class="text-[11px] font-semibold text-brand-600 uppercase tracking-wide">${stepLabel(step)}</p>
+          ${helpIconHtml(meta.help_text)}
+          <span class="ml-auto text-[10.5px] font-semibold text-violet-700 bg-violet-50 border border-violet-200 rounded px-2 py-0.5">Detectado por IA</span>
+        </div>
+        <div class="fa-sug">
+          <span class="fa-sug-val">${escapeHtml(attrValueText(attr, current.value))}${secVals.length ? ` <span class="text-[13px] font-normal text-slate-500">· modelo ${escapeHtml(secVals.join(' o '))}</span>` : ''}</span>
+          <span class="ml-auto flex items-center gap-3">
+            <button type="button" data-choose="${step}" class="text-[13px] font-medium text-slate-600 hover:text-brand-700 transition-colors">Elegir otro</button>
+            <button type="button" data-confirm="${step}" class="px-5 py-2 bg-brand-600 hover:bg-brand-700 text-white text-[13.5px] font-semibold rounded-lg transition-colors">Confirmar</button>
+          </span>
+          ${current.gama_note ? `<p class="fa-sug-note">${escapeHtml(current.gama_note)}</p>` : ''}
         </div>
       </div>`;
   }
@@ -1870,8 +2085,14 @@ function resumenScreenHtml() {
           <p class="text-[13px] font-semibold text-slate-800">Cantidad requerida</p>
           <p class="text-[11.5px] text-slate-500 leading-snug">Unidades de esta compra. Aparece en el documento y en el total estimado.</p>
         </div>
-        <input type="number" min="1" step="1" inputmode="numeric" value="${draftCantidad}" data-cantidad-input aria-label="Cantidad requerida"
-               class="w-24 flex-shrink-0 text-right font-semibold" />
+        <!-- Rediseño D: botones − / + redondos a los lados en vez de las
+             flechitas nativas del input (chicas e incómodas). El campo se
+             sigue pudiendo escribir a mano (data-cantidad-input de siempre). -->
+        <div class="d-qty">
+          <button type="button" data-cantidad-step="-1" aria-label="Disminuir cantidad" ${draftCantidad <= 1 ? 'disabled' : ''}>&minus;</button>
+          <input type="number" min="1" step="1" inputmode="numeric" value="${draftCantidad}" data-cantidad-input aria-label="Cantidad requerida" />
+          <button type="button" data-cantidad-step="1" aria-label="Aumentar cantidad">+</button>
+        </div>
       </div>
 
       <div id="wiz-price-panel-full" class="mb-4"></div>
@@ -2202,6 +2423,13 @@ function bindScreenEvents() {
     currentStepIndex = OPTIONAL_STEP_INDEX;
     renderScreen();
   });
+
+  // Rediseño D: filas del acordeón de la ficha (ver fichaAccordionHtml).
+  screenEl.querySelectorAll('[data-goto-step]').forEach(btn => {
+    btn.addEventListener('click', () => gotoStep(Number(btn.dataset.gotoStep)));
+  });
+  const confirmAllBtn = screenEl.querySelector('[data-confirm-all-ai]');
+  if (confirmAllBtn) confirmAllBtn.addEventListener('click', confirmAllAi);
 }
 
 function bindMultiChipButtons(container) {
@@ -2529,11 +2757,17 @@ function cmBlockHtml(cm) {
   return `
     <div class="rounded-xl border-2 border-brand-200 bg-brand-50/60 p-4 mb-3">
       <div class="flex items-center justify-between mb-1">
-        <p class="text-[10.5px] font-bold text-brand-700 uppercase tracking-wide">Convenio Marco vigente</p>
+        <!-- El "?" va junto al título y no dentro del <p> de abajo: un
+             <details> dentro de un <p> es HTML inválido y el navegador lo
+             saca a una línea propia (quedaba suelto bajo el rango). -->
+        <div class="flex items-center gap-1">
+          <p class="text-[10.5px] font-bold text-brand-700 uppercase tracking-wide">Convenio Marco vigente</p>
+          ${cmProcessorMatchNoticeHtml(cm)}
+        </div>
         <span class="text-[10px] font-semibold text-brand-600 bg-white border border-brand-200 rounded-full px-2 py-0.5">Opción recomendada</span>
       </div>
       <p class="text-[24px] font-bold text-brand-800 leading-none mt-1.5 mb-0.5">${formatCLP(conIva(cm.median))}</p>
-      <p class="text-[11.5px] text-brand-600 ${allProducts.length ? 'mb-3' : ''}">rango ${formatCLP(conIva(cm.min))} – ${formatCLP(conIva(cm.max))} · ${escapeHtml(cm.count)} producto${cm.count === 1 ? '' : 's'} disponible${cm.count === 1 ? '' : 's'} · con IVA (catálogo neto + 19 %)${cmProcessorMatchNoticeHtml(cm)}</p>
+      <p class="text-[11.5px] text-brand-600 ${allProducts.length ? 'mb-3' : ''}">rango ${formatCLP(conIva(cm.min))} – ${formatCLP(conIva(cm.max))} · ${escapeHtml(cm.count)} producto${cm.count === 1 ? '' : 's'} disponible${cm.count === 1 ? '' : 's'} · con IVA (catálogo neto + 19 %)</p>
       ${allProducts.length ? `
       <button type="button" data-cm-toggle-products class="w-full flex items-center justify-center gap-1.5 py-2 bg-white hover:bg-brand-100 border border-brand-200 text-brand-700 text-[12px] font-semibold rounded-lg transition-colors">${toggleLabel}</button>
       ${cmState.expanded ? `
@@ -2819,18 +3053,32 @@ function renderCartBar() {
   cartPanelCount.textContent = cartSummaryText();
   const docActions = document.getElementById('doc-actions');
   if (docActions) docActions.classList.toggle('hidden', n === 0);
+  updateTopBar();
   renderDocPreview();
 }
 
+let _docDraftSig = {}; // {attr: valor serializado} del último borrador pintado -- ver newKeys
 function renderDocPreview() {
   const wrap = document.getElementById('wiz-doc-preview');
   if (!wrap) return;
 
   const draftAttrs = {};
   ATTR_ORDER.forEach(a => { if (ficha[a]?.value != null && ficha[a]?.value !== '') draftAttrs[a] = ficha[a].value; });
-  const hasDraft = !showingTextScreen && Object.keys(draftAttrs).length > 0;
+  // analyzingNow: el documento se va armando mientras llegan los atributos
+  // de la IA (ficha_update por SSE), sin esperar a que termine el análisis.
+  const hasDraft = (!showingTextScreen || analyzingNow) && Object.keys(draftAttrs).length > 0;
+  // Filas recién aparecidas (o que cambiaron) desde el último render del
+  // borrador -- se animan en el documento (ver .req-row-new en rediseno_d.css).
+  const draftSig = {};
+  Object.entries(draftAttrs).forEach(([k, v]) => { draftSig[k] = JSON.stringify(v); });
+  const newKeys = new Set(Object.keys(draftSig).filter(k => _docDraftSig[k] !== draftSig[k]));
+  _docDraftSig = hasDraft ? draftSig : {};
+  // Atributos clave que aún faltan: se muestran como líneas pendientes para
+  // que el documento deje ver su estructura completa desde el principio.
+  const pendingCore = CORE_STEPS.map(stepPrimaryAttr).filter(a => !(a in draftAttrs));
+  const draftOpts = { newKeys, pending: pendingCore };
 
-  if (!cart.length && !hasDraft) {
+  if (!cart.length && !hasDraft && !analyzingNow) {
     wrap.innerHTML = `
       <div class="pdf-wrap">
         <div class="doc-logo">${CONFIG.docLogoHtml}</div>
@@ -2847,14 +3095,15 @@ function renderDocPreview() {
   const draftBlock = (tag, idx) => `
     <div class="req-draft">
       <p class="req-draft-tag">${tag}</p>
-      ${reqBlockHtml({ nombre: null, atributos: draftAttrs, descripcion: null, cantidad: draftCantidad }, idx)}
+      ${reqBlockHtml({ nombre: null, atributos: draftAttrs, descripcion: null, cantidad: draftCantidad }, idx, draftOpts)}
     </div>`;
-  const nItems = cart.length + (hasDraft && !replacing ? 1 : 0);
+  const drafting = hasDraft || analyzingNow; // analizando: el borrador aparece de inmediato, con sus líneas pendientes
+  const nItems = cart.length + (drafting && !replacing ? 1 : 0);
   const sections = cart.map((item, i) => (replacing && i === editIdx) ? draftBlock('En edición', i + 1) : reqBlockHtml(item, i + 1)).join('');
-  const draftHtml = (hasDraft && !replacing) ? `
+  const draftHtml = (drafting && !replacing) ? `
     <div class="req-draft">
-      <p class="req-draft-tag">En construcción</p>
-      ${reqBlockHtml({ nombre: null, atributos: draftAttrs, descripcion: null, cantidad: draftCantidad }, cart.length + 1)}
+      <p class="req-draft-tag">${analyzingNow ? 'Analizando tu descripción…' : 'En construcción'}</p>
+      ${reqBlockHtml({ nombre: null, atributos: draftAttrs, descripcion: null, cantidad: draftCantidad }, cart.length + 1, draftOpts)}
     </div>` : '';
 
   wrap.innerHTML = `
@@ -3061,11 +3310,22 @@ function joinEs(list) {
   return list.length <= 1 ? list.join('') : list.slice(0, -1).join(', ') + ' y ' + list[list.length - 1];
 }
 
-function reqBlockHtml(item, index) {
+// opts (solo el borrador en curso, ver renderDocPreview): newKeys = filas que
+// recién aparecieron (se animan, escalonadas), pending = atributos clave aún
+// sin valor (línea gris en vez de nada).
+function reqBlockHtml(item, index, opts = {}) {
   const a = item.atributos || {};
+  let nNew = 0;
   const rows = ATTR_ORDER
     .filter(k => a[k] != null && a[k] !== '' && !(Array.isArray(a[k]) && !a[k].length))
-    .map(k => `<tr><td class="lbl">${escapeHtml(ATTR_LABELS[k] || k)}</td><td class="val">${escapeHtml(attrValueText(k, a[k]))}</td></tr>`)
+    .map(k => {
+      const isNew = opts.newKeys && opts.newKeys.has(k);
+      const anim = isNew ? ` class="req-row-new" style="--d:${(nNew++) * 110}ms"` : '';
+      return `<tr${anim}><td class="lbl">${escapeHtml(ATTR_LABELS[k] || k)}</td><td class="val">${escapeHtml(attrValueText(k, a[k]))}</td></tr>`;
+    })
+    .join('');
+  const pendingRows = (opts.pending || [])
+    .map(k => `<tr class="req-row-pending"><td class="lbl">${escapeHtml(ATTR_LABELS[k] || k)}</td><td class="val"><i aria-label="pendiente"></i></td></tr>`)
     .join('');
   const free = freeAttrLabels(a);
   const qty = Number(item.cantidad) > 0 ? Number(item.cantidad) : 1;
@@ -3097,8 +3357,8 @@ function reqBlockHtml(item, index) {
       </div>
       ${descBox}
       <p class="req-lbl">Características técnicas requeridas</p>
-      <table class="req-table">${rows}</table>
-      ${free.length && rows ? `<p class="req-free"><b>Sin exigencia:</b> ${escapeHtml(joinEs(free))}.</p>` : ''}
+      <table class="req-table">${rows}${pendingRows}</table>
+      ${free.length && rows && !pendingRows ? `<p class="req-free"><b>Sin exigencia:</b> ${escapeHtml(joinEs(free))}.</p>` : ''}
     </div>`;
 }
 
@@ -3214,8 +3474,10 @@ function closeCartPanel() { cartPanel.classList.add('hidden'); }
    características) para adjuntarlo al requerimiento en ChileCompra. Los
    precios y las comparaciones viven en el resumen ejecutivo. */
 
-function downloadRequerimientosPDF() {
+// format: 'pdf' | 'docx' -- mismo informe técnico en ambos (ver docx_service en el backend).
+function downloadRequerimientosPDF(format = 'pdf') {
   if (!cart.length) return;
+  const ext = format === 'docx' ? 'docx' : 'pdf';
   cartPdfBtn.disabled = true;
   document.querySelectorAll('[data-pdf-action]').forEach(b => { b.disabled = true; });
   cartPdfIcon.classList.add('animate-spin');
@@ -3243,7 +3505,7 @@ function downloadRequerimientosPDF() {
     : Promise.resolve();
 
   ensure
-    .then(() => apiFetch(`/api/categories/${CONFIG.slug}/pdf`, {
+    .then(() => apiFetch(`/api/categories/${CONFIG.slug}/${ext}`, {
       method: 'POST',
       headers: _headers(),
       body: JSON.stringify({
@@ -3259,19 +3521,19 @@ function downloadRequerimientosPDF() {
     }))
     .then(r => {
       if (!r) return null;           // sesión vencida: apiFetch ya mostró el aviso
-      if (!r.ok) throw new Error(`PDF ${r.status}`);
+      if (!r.ok) throw new Error(`${ext} ${r.status}`);
       return r.blob();
     })
     .then(blob => {
       if (!blob) return;
-      downloadBlob(blob, `${CONFIG.pdfFilenamePrefix}-${SESSION_ID.slice(0, 6).toLowerCase()}.pdf`);
+      downloadBlob(blob, `${CONFIG.pdfFilenamePrefix}-${SESSION_ID.slice(0, 6).toLowerCase()}.${ext}`);
       fetch(`/api/track/${SESSION_ID}`, {
-        method: 'POST', headers: _headers(), body: JSON.stringify({ tipo: `${CONFIG.slug}_pdf_download` }),
+        method: 'POST', headers: _headers(), body: JSON.stringify({ tipo: `${CONFIG.slug}_${ext}_download` }),
       }).catch(() => {});
     })
     .catch(err => {
-      console.error('Error generando el PDF:', err);
-      alert('No pudimos generar el PDF. Intenta de nuevo en unos segundos.');
+      console.error('Error generando el informe técnico:', err);
+      alert('No pudimos generar el informe técnico. Intenta de nuevo en unos segundos.');
     })
     .finally(() => {
       cartPdfBtn.disabled = false;
@@ -3518,6 +3780,24 @@ function bindCantidadInput() {
     if (!e.target.matches('[data-cantidad-input]')) return;
     e.target.value = draftCantidad;
   });
+  // Botones − / + del selector de cantidad (ver resumenScreenHtml). Sin
+  // repintar la pantalla: solo el campo, el estado del "−" y el documento.
+  screenEl.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-cantidad-step]');
+    if (!btn) return;
+    draftCantidad = Math.max(1, draftCantidad + Number(btn.dataset.cantidadStep));
+    const wrap = btn.closest('.d-qty');
+    const input = wrap && wrap.querySelector('[data-cantidad-input]');
+    if (input) input.value = draftCantidad;
+    const minus = wrap && wrap.querySelector('[data-cantidad-step="-1"]');
+    if (minus) minus.disabled = draftCantidad <= 1;
+    renderDocPreview();
+  });
+  screenEl.addEventListener('input', (e) => {
+    if (!e.target.matches('[data-cantidad-input]')) return;
+    const minus = e.target.closest('.d-qty')?.querySelector('[data-cantidad-step="-1"]');
+    if (minus) minus.disabled = draftCantidad <= 1;
+  });
 }
 
 document.addEventListener('DOMContentLoaded', () => {
@@ -3533,7 +3813,7 @@ document.addEventListener('DOMContentLoaded', () => {
   if (historySidebar) historySidebar.addEventListener('click', handleHistorialClick);
   const nuevoFormularioBtn = document.querySelector('[data-nuevo-formulario]');
   if (nuevoFormularioBtn) nuevoFormularioBtn.addEventListener('click', nuevoFormulario);
-  renderHistorySidebar();
+  const historyLoaded = renderHistorySidebar();
   document.getElementById('cart-bar-btn').addEventListener('click', openCartPanel);
   document.getElementById('cart-close').addEventListener('click', closeCartPanel);
   document.getElementById('cart-backdrop').addEventListener('click', closeCartPanel);
@@ -3549,13 +3829,20 @@ document.addEventListener('DOMContentLoaded', () => {
     renderCartPanel();
     renderHistorySidebar();
   });
-  cartPdfBtn.addEventListener('click', downloadRequerimientosPDF);
+  cartPdfBtn.addEventListener('click', () => dOpenReportChooser(downloadRequerimientosPDF));
 
   // Acciones del documento (cabecera de la vista previa y pantalla "Compra agregada").
   document.addEventListener('click', (e) => {
     if (e.target.closest('[data-resumen-action]')) { openResumen(); return; }
-    if (e.target.closest('[data-pdf-action]')) downloadRequerimientosPDF();
+    if (e.target.closest('[data-pdf-action]')) { dOpenReportChooser(downloadRequerimientosPDF); return; }
+    // Rediseño D: etapas con nombre (barra de pasos y última fila del acordeón).
+    const stageBtn = e.target.closest('[data-goto-stage]');
+    if (stageBtn && !stageBtn.disabled) gotoStage(Number(stageBtn.dataset.gotoStage));
   });
+  const topCart = document.getElementById('d-top-cart');
+  if (topCart) topCart.addEventListener('click', openCartPanel);
+  const topRename = document.getElementById('d-req-rename');
+  if (topRename) topRename.addEventListener('click', handleHistorialClick);
 
   // Retomar automáticamente el formulario en el que se estaba trabajando en
   // esta pestaña (ver CURRENT_SESSION_KEY), en vez de arrancar siempre un
@@ -3565,9 +3852,10 @@ document.addEventListener('DOMContentLoaded', () => {
   // tenía nada que ver). Si no hay nada guardado (primera visita, u otra
   // pestaña/dispositivo), arranca en blanco como siempre.
   const rememberedId = getRememberedSession();
+  let formReady = Promise.resolve();
   if (rememberedId) {
     screenEl.innerHTML = loadingScreenHtml('Retomando tu formulario...');
-    resumeSession(rememberedId, {
+    formReady = resumeSession(rememberedId, {
       onFail: () => {
         try { sessionStorage.removeItem(CURRENT_SESSION_KEY); } catch (e) {}
         renderCartBar();
@@ -3578,4 +3866,9 @@ document.addEventListener('DOMContentLoaded', () => {
     renderCartBar();
     renderScreen(); // pantalla de texto inicial -- no depende del schema, se pinta de inmediato
   }
+  finishBoot({ schema: schemaReady, history: historyLoaded, form: Promise.all([schemaReady, formReady]) });
 });
+
+// Pantalla de carga inicial: ver dFinishBoot en shell.js (compartida con el
+// inicio y Medicamentos).
+function finishBoot(steps) { dFinishBoot(steps); }

@@ -37,7 +37,7 @@
     const count = (slug) => rows.filter(r => slug === 'all' || r.slug === slug).length;
     const tabBtn = (slug, label) => {
       const on = tab === slug;
-      return `<button type="button" data-tab="${escapeHtml(slug)}" class="pb-3 -mb-px text-[13.5px] border-b-2 transition-colors ${on ? 'border-brand-700 text-brand-800 font-semibold' : 'border-transparent text-slate-500 hover:text-slate-800'}">${escapeHtml(label)} <span class="font-normal text-slate-400">${count(slug)}</span></button>`;
+      return `<button type="button" data-tab="${escapeHtml(slug)}" class="d-hist-tab ${on ? 'is-on' : ''}" ${on ? 'aria-current="true"' : ''}>${escapeHtml(label)} <span class="d-hist-tab-n">${count(slug)}</span></button>`;
     };
     tabsEl.innerHTML = tabBtn('all', 'Todos') + cats.map(c => tabBtn(c.slug, c.label)).join('');
   }
@@ -52,25 +52,25 @@
     const slice = all.slice((page - 1) * PAGE, page * PAGE);
 
     if (!slice.length) {
-      listEl.innerHTML = `<div class="px-6 py-10 text-center text-[13.5px] text-slate-500">${
+      listEl.innerHTML = `<div class="d-table-empty">${
         rows.length ? 'Ningún requerimiento coincide con la búsqueda.' : 'Aún no tienes requerimientos guardados. Se guardan solos al empezar uno nuevo.'}</div>`;
     } else {
       listEl.innerHTML = slice.map((r, i) => `
         <a href="${escapeHtml(r.href)}" data-resume="${escapeHtml(r.session_id)}" data-slug="${escapeHtml(r.slug)}"
-           class="${animate ? 'home-row-in ' : ''}grid items-center gap-4 px-6 py-3.5 border-b border-slate-100 last:border-b-0 hover:bg-slate-50 transition-colors text-[13.5px]" style="${gridCols};--i:${i}">
-          <span class="font-medium text-slate-900 truncate">${escapeHtml(r.title || 'Sin título')}</span>
-          <span class="text-slate-600">${escapeHtml(r.label)}</span>
-          <span class="text-slate-600">${Number(r.n_compras) || 0}</span>
-          <span class="text-slate-500">${escapeHtml(fmtDate(r.updated_at))}</span>
+           class="${animate ? 'home-row-in ' : ''}d-table-row" style="${gridCols};--i:${i}">
+          <span class="d-table-title">${escapeHtml(r.title || 'Sin título')}</span>
+          <span><span class="d-cat-tag">${escapeHtml(r.label)}</span></span>
+          <span class="mono">${Number(r.n_compras) || 0}</span>
+          <span class="d-table-muted">${escapeHtml(fmtDate(r.updated_at))}</span>
         </a>`).join('');
     }
 
     if (all.length > PAGE) {
       const from = (page - 1) * PAGE + 1;
       const to = Math.min(page * PAGE, all.length);
-      const btn = (dir, label, disabled) => `<button type="button" data-page="${dir}" ${disabled ? 'disabled' : ''} class="px-3 py-1.5 rounded-md border border-slate-200 text-[12.5px] ${disabled ? 'text-slate-400 bg-slate-50 cursor-default' : 'text-slate-700 hover:bg-slate-50'}">${label}</button>`;
+      const btn = (dir, label, disabled) => `<button type="button" data-page="${dir}" ${disabled ? 'disabled' : ''} class="d-btn d-btn-sec d-btn-sm">${label}</button>`;
       pagerEl.innerHTML = `
-        <span class="text-[12.5px] text-slate-500">Mostrando ${from} a ${to} de ${all.length}</span>
+        <span class="d-table-muted">Mostrando ${from} a ${to} de ${all.length}</span>
         <div class="flex gap-2">${btn(-1, 'Anterior', page <= 1)}${btn(1, 'Siguiente', page >= pages)}</div>`;
       pagerEl.classList.remove('hidden');
     } else {
@@ -104,7 +104,8 @@
   listEl.innerHTML = skeletonHtml();
   const t0 = Date.now();
 
-  Promise.all(cats.map(c =>
+  // window.__homeReady: la pantalla de carga inicial (rediseño D) espera esto.
+  window.__homeReady = Promise.all(cats.map(c =>
     apiFetch(`/api/categories/${encodeURIComponent(c.slug)}/sessions`, { headers: _headers() })
       .then(r => (r && r.ok ? r.json() : { sessions: [] }))
       .then(d => (d.sessions || []).map(s => ({ ...s, slug: c.slug, label: c.label, href: c.href })))

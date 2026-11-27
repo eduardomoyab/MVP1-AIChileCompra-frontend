@@ -55,80 +55,86 @@
     .req-draft .req { margin-bottom: 12px; }
     .req-draft-tag { margin: 0 0 8px; font-size: 9px; font-weight: 700; color: #1e6cc5; text-transform: uppercase; letter-spacing: .08em; }
   </style>
+  {% include "_d_head.html" %}
 </head>
 
-<body class="h-screen flex flex-col bg-executive overflow-hidden">
+<body class="d-theme">
+{% set boot_sub = "Selector guiado de medicamentos" %}
+{% set boot_steps = [("schema", "Conectando con el servicio"), ("history", "Recuperando tus formularios"), ("form", "Preparando tu formulario")] %}
+{% include "_d_boot.html" %}
+<div class="d-app">
+  {% set d_section = "Medicamentos" %}{% set d_history = True %}
+  {% include "_d_sidebar.html" %}
 
-  {% set shell_subtitle = "Selector Guiado de Medicamentos" %}
-  {% include "_header.html" %}
+  <div class="d-main">
+    <header class="d-top">
+      <button type="button" data-d-menu class="d-icon-btn lg:hidden" aria-label="Abrir menú"><svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+      <a href="{{ url_for('index') }}" class="d-top-logo lg:hidden" aria-label="Inicio"><img src="/imagenes/logo-chilecompra.png" alt="ChileCompra" /></a>
+      <div class="d-top-title">
+        <span class="d-top-meta">Medicamentos · <span id="d-top-count">0 compras</span> · se guarda solo</span>
+        <span class="d-top-name">
+          <h1 id="d-req-title">Formulario nuevo</h1>
+          <button type="button" id="d-req-rename" class="d-icon-btn hidden" aria-label="Renombrar formulario" title="Renombrar">
+            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M4 20h4L19 9l-4-4L4 16v4z"/></svg>
+          </button>
+        </span>
+      </div>
+      <div class="d-top-actions">
+        <button type="button" id="d-top-cart" class="d-btn d-btn-sec">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M3 4h2l2.4 11.2a1 1 0 001 .8h9.2a1 1 0 001-.8L20 8H6.2"/><circle cx="9" cy="20" r="1.3"/><circle cx="17" cy="20" r="1.3"/></svg>
+          Mi cotización <span id="d-top-cart-n" class="d-pill-n">0</span>
+        </button>
+        <button type="button" id="d-top-resumen" data-resumen-action class="d-btn d-btn-dark" disabled
+                title="Agrega al menos una compra para ver el resumen ejecutivo de este requerimiento">Resumen ejecutivo</button>
+      </div>
+    </header>
 
-  <div class="flex-1 flex overflow-hidden">
-  <!-- ─── Sidebar de historial (formularios guardados, por usuario) ──────
-       Igual que Computadores. Oculto en mobile: ahí se abre como modal con
-       el botón de la barra de progreso (history_ui.js). -->
-  <aside id="wiz-history-sidebar" class="hidden lg:flex flex-col w-64 flex-shrink-0 bg-white border-r border-slate-200">
-    <div class="px-3 py-3 border-b border-slate-100 flex-shrink-0">
-      <button type="button" data-nuevo-formulario
-              class="w-full flex items-center justify-center gap-1.5 px-3 py-2 border border-slate-200 hover:border-brand-300 hover:bg-brand-50 text-slate-600 hover:text-brand-700 text-[12.5px] font-semibold rounded-lg transition-colors">
-        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
-        Nuevo formulario
-      </button>
-    </div>
-    <p class="px-3.5 pt-3 pb-1.5 text-[10px] font-semibold text-slate-400 uppercase tracking-wide flex-shrink-0">Formularios guardados</p>
-    <div id="wiz-history-list" class="flex-1 overflow-y-auto px-2 pb-3 space-y-0.5"></div>
-  </aside>
-
-  <div class="flex-1 flex flex-col overflow-hidden">
-  <!-- Barra de progreso + volver -- oculta en la pantalla de texto inicial.
-       Solo permite retroceder de a un paso (sin saltar directo a uno lejano). -->
-  <div id="med-progress-wrap" class="hidden flex-shrink-0 bg-white border-b border-slate-200">
-    <div class="max-w-2xl mx-auto px-4 py-3 flex items-center gap-3">
-      <button id="med-back-btn" type="button" aria-label="Volver"
-              class="flex-shrink-0 w-7 h-7 flex items-center justify-center rounded-lg text-slate-400 hover:text-brand-600 hover:bg-slate-50 transition-colors">
+    <!-- Etapas con nombre + volver + precio de referencia (ids med-* de siempre) -->
+    <div id="med-progress-wrap" class="d-steps">
+      <button id="med-back-btn" type="button" aria-label="Paso anterior" class="d-icon-btn">
         <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7"/></svg>
       </button>
-      <div id="med-progress-segments" class="flex-1 flex gap-1.5"></div>
-      <span id="med-price-mini" class="hidden flex-shrink-0 text-[14px] font-extrabold text-emerald-700 bg-emerald-50 border border-emerald-200 px-3 py-1 rounded-full transition-opacity duration-150"></span>
-      <button type="button" data-abrir-historial aria-label="Formularios guardados"
-              class="lg:hidden flex-shrink-0 w-7 h-7 flex items-center justify-center rounded-lg text-slate-400 hover:text-brand-600 hover:bg-slate-50 transition-colors">
+      <div id="med-progress-segments" class="d-steps-list"></div>
+      <span id="med-price-mini" class="hidden d-price-mini"></span>
+      <button type="button" data-abrir-historial aria-label="Formularios guardados" class="lg:hidden d-icon-btn">
         <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
       </button>
     </div>
-  </div>
 
-  <!-- Una sola pantalla a la vez, centrada. En pantallas grandes se agrega
-       a la derecha una vista previa en vivo del documento de requerimientos
-       (carrito + lo que se está armando ahora) -- aprovecha el espacio que
-       sobra al lado del wizard angosto. Oculta en mobile (hidden lg:flex). -->
-  <main class="flex-1 overflow-y-auto">
-    <div class="min-h-full max-w-7xl mx-auto flex flex-col lg:flex-row items-center lg:items-start justify-center gap-6 lg:gap-10 px-4 py-10">
-      <div class="w-full max-w-2xl">
+    <main class="d-body">
+      <div class="d-work">
         <div id="med-screen" class="w-full"></div>
       </div>
-      <aside class="hidden lg:flex flex-col w-full max-w-xl flex-shrink-0 sticky top-10 max-h-[calc(100vh-6rem)]">
-        <div class="bg-white border border-slate-200 rounded-2xl shadow-sm flex flex-col overflow-hidden">
-          <div class="px-4 py-3 border-b border-slate-100 flex flex-wrap items-center gap-x-3 gap-y-2 flex-shrink-0">
-            <svg class="w-4 h-4 text-slate-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
-            <p class="text-[11px] font-semibold text-slate-600 uppercase tracking-wide">Vista previa del documento</p>
-            <div id="doc-actions" class="hidden ml-auto flex items-center gap-2">
-              <button type="button" data-resumen-action class="px-3 py-1.5 bg-white border border-brand-200 hover:bg-brand-50 text-brand-700 text-[12px] font-semibold rounded-lg transition-colors">Ver resumen ejecutivo</button>
-              <button type="button" data-pdf-action class="px-3 py-1.5 bg-brand-700 hover:bg-brand-800 text-white text-[12px] font-semibold rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed">Descargar PDF técnico</button>
-            </div>
+      <aside class="d-doc hidden lg:flex">
+        <div class="d-doc-head">
+          <p>Vista previa del documento</p>
+          <div id="doc-actions" class="hidden">
+            <button type="button" data-pdf-action class="d-btn d-btn-sec d-btn-sm">
+              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v11m0 0l-4-4m4 4l4-4M5 20h14"/></svg>
+              Descargar informe técnico
+            </button>
           </div>
-          <div id="med-doc-preview" class="overflow-y-auto flex-1 bg-slate-100 p-3"></div>
+        </div>
+        <div id="med-doc-preview" class="d-doc-body"></div>
+        <div class="d-partners">
+          <span>Desarrollado en colaboración con</span>
+          <div>
+            <img src="/imagenes/logo-uch-gris.png" alt="Universidad de Chile" style="height:24px" />
+            <img src="/imagenes/logo-ucberkeley-gris.png" alt="UC Berkeley" style="height:20px" />
+            <img src="/imagenes/logo-ocp-gris.png" alt="Open Contracting Partnership" style="height:22px" />
+          </div>
         </div>
       </aside>
-    </div>
-  </main>
+    </main>
   </div>
-  </div>
+</div>
 
   <!-- ─── Barra flotante del carrito de requerimientos ─────────────── -->
-  <div id="cart-bar" class="hidden fixed bottom-5 left-1/2 -translate-x-1/2 z-30">
-    <button id="cart-bar-btn" class="flex items-center gap-2.5 pl-4 pr-5 py-3 bg-brand-700 hover:bg-brand-800 text-white rounded-full shadow-lg shadow-brand-900/20 transition-colors">
-      <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+  <div id="cart-bar" class="hidden fixed bottom-5 left-1/2 lg:left-[calc(50%+132px)] -translate-x-1/2 z-30">
+    <button id="cart-bar-btn" class="d-cartbar">
+      <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M3 4h2l2.4 11.2a1 1 0 001 .8h9.2a1 1 0 001-.8L20 8H6.2"/><circle cx="9" cy="20" r="1.3"/><circle cx="17" cy="20" r="1.3"/></svg>
       <span class="text-[13.5px] font-semibold"><span id="cart-count">0</span> compra<span id="cart-plural">s</span></span>
-      <span class="text-[13px] font-medium text-brand-100 border-l border-white/20 pl-2.5">Ver cotización →</span>
+      <span class="d-cartbar-cta">Ver cotización →</span>
     </button>
   </div>
 
@@ -138,23 +144,22 @@
     <div class="absolute inset-y-0 right-0 w-full sm:w-[480px] bg-white shadow-2xl flex flex-col">
       <div class="flex items-center justify-between px-5 py-4 border-b border-slate-100 flex-shrink-0">
         <div>
-          <h2 class="text-[18px] font-semibold text-brand-800">Mi cotización</h2>
+          <h2 class="text-[18px] font-semibold text-[#0b1a2e]">Mi cotización</h2>
           <p id="cart-panel-count" class="text-[13px] text-slate-500 mt-0.5">0 compras</p>
         </div>
-        <button id="cart-close" class="w-8 h-8 flex items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100">
+        <button id="cart-close" aria-label="Cerrar" class="w-9 h-9 flex items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100">
           <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
         </button>
       </div>
       <div id="cart-items" class="flex-1 overflow-y-auto px-6 py-2"></div>
       <div class="flex-shrink-0 px-6 pt-4 pb-5 border-t border-slate-100">
-        <!-- Solo en pantallas chicas: en escritorio estas acciones viven en la vista previa del documento. -->
-        <div class="lg:hidden flex gap-2.5 mb-3">
-          <button id="cart-resumen-btn" type="button" class="flex-1 flex items-center justify-center py-2.5 bg-white border border-brand-200 hover:bg-brand-50 text-brand-700 text-[13px] font-semibold rounded-lg transition-colors">
-            Ver resumen ejecutivo
+        <div class="flex gap-2.5 mb-3">
+          <button id="cart-resumen-btn" type="button" class="flex-1 flex items-center justify-center py-2.5 bg-white border border-slate-300 hover:bg-slate-50 text-[#0b1a2e] text-[13px] font-semibold rounded-lg transition-colors">
+            Resumen ejecutivo
           </button>
-          <button id="cart-pdf-btn" class="flex-1 flex items-center justify-center gap-2 py-2.5 bg-brand-700 hover:bg-brand-800 disabled:bg-slate-200 disabled:text-slate-400 disabled:cursor-not-allowed text-white text-[13px] font-semibold rounded-lg transition-colors">
-            <svg id="cart-pdf-icon" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H8a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
-            PDF técnico
+          <button id="cart-pdf-btn" class="flex-1 flex items-center justify-center gap-2 py-2.5 bg-[#0b1a2e] hover:bg-[#13294a] disabled:bg-slate-200 disabled:text-slate-400 disabled:cursor-not-allowed text-white text-[13px] font-semibold rounded-lg transition-colors">
+            <svg id="cart-pdf-icon" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v11m0 0l-4-4m4 4l4-4M5 20h14"/></svg>
+            Descargar informe técnico
           </button>
         </div>
         <button id="cart-empty-btn" class="w-full text-center text-[12.5px] font-medium text-slate-500 hover:text-red-600 py-1 transition-colors">Vaciar cotización</button>

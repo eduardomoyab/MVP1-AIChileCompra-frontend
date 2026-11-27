@@ -1,0 +1,28 @@
+{# Pantalla de carga inicial (rediseño D). Solo al entrar desde afuera o al
+   recargar: el script inline la elimina si se llegó desde otra página de la
+   app. La retira dFinishBoot() (shell.js) cuando pasaron 4 s y los pasos
+   declarados en `boot_steps` (lista de (clave, texto)) terminaron. #}
+<div id="d-boot" role="status" aria-live="polite" aria-label="Cargando el asistente">
+  <div class="d-boot-card">
+    <span class="d-cc d-boot-logo-wrap"><img src="/imagenes/logo-chilecompra-blanco.png?v={{ av }}" alt="Dirección ChileCompra" class="d-boot-logo" /><i class="d-cc-bar" aria-hidden="true"></i></span>
+    <p class="d-boot-title">Asistente IA · Compras Públicas</p>
+    <p class="d-boot-sub">{{ boot_sub or 'Especificación técnica inteligente' }}</p>
+    <div class="d-boot-bar"><i></i></div>
+    <ul class="d-boot-steps">
+      {% for key, label in boot_steps %}
+      <li data-boot-step="{{ key }}"><span class="d-boot-dot"></span>{{ label }}</li>
+      {% endfor %}
+    </ul>
+  </div>
+</div>
+<script>
+  (function () {
+    var el = document.getElementById('d-boot');
+    var nav = performance.getEntriesByType ? performance.getEntriesByType('navigation')[0] : null;
+    var type = nav ? nav.type : 'navigate';
+    var fromApp = !!document.referrer && document.referrer.indexOf(location.origin + '/') === 0;
+    var show = type === 'reload' || (type === 'navigate' && !fromApp);
+    if (!show) { el.parentNode.removeChild(el); window.__dBoot = false; return; }
+    window.__dBoot = true;
+  })();
+</script>

@@ -43,7 +43,7 @@ const RSC = window.SUMMARY_CFG || {
   relaxed: (it) => (it.price && it.price.relaxed_attrs) || [],
   revisados: () => revisados,
   closeCart: () => closeCartPanel(),
-  downloadPdf: () => downloadRequerimientosPDF(),
+  downloadPdf: () => dOpenReportChooser(downloadRequerimientosPDF),
 };
 const rsCap = (t) => t.charAt(0).toUpperCase() + t.slice(1);
 
@@ -128,7 +128,7 @@ function rsRenderAll() {
         ${RSC.logoHtml()}
         <div class="rs-actions">
           <button type="button" class="rs-btn" data-rs-close>Volver al asistente</button>
-          <button type="button" class="rs-btn rs-btn-primary" data-rs-pdf>Descargar PDF técnico</button>
+          <button type="button" class="rs-btn rs-btn-primary" data-rs-pdf>Descargar informe técnico</button>
         </div>
       </div>
     </div>

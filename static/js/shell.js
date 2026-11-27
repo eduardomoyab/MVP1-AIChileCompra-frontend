@@ -144,14 +144,16 @@ function renderUsage(usage) {
 }
 
 function fetchUsage() {
-  apiFetch(`/api/usage`, { headers: _headers() })
+  return apiFetch(`/api/usage`, { headers: _headers() })
     .then(r => r && r.ok ? r.json() : null)
     .then(data => { if (data) renderUsage(data); })
     .catch(() => {});
 }
 
 document.addEventListener('DOMContentLoaded', () => {
-  fetchUsage();
+  // Primera llamada al backend de la página -- la pantalla de carga del
+  // rediseño D la usa como paso "Conectando con el servicio".
+  window.__dUsageReady = fetchUsage();
   // Heartbeat liviano -- detecta una sesión vencida por inactividad (AFK)
   // aunque el usuario no haya vuelto a interactuar todavía, no solo cuando
   // reintenta una acción.
@@ -357,8 +359,10 @@ function inputScreenHtml(o) {
       </div>`;
   }
 
+  // o.hideStepper: Computadores (rediseño D) ya muestra las etapas con
+  // nombre en su propia barra superior -- Medicamentos no lo pasa y sigue igual.
   return `
-    <div class="flex flex-wrap items-center gap-x-3 gap-y-2 mb-5">${stepper}</div>
+    ${o.hideStepper ? '' : `<div class="flex flex-wrap items-center gap-x-3 gap-y-2 mb-5">${stepper}</div>`}
     <div class="relative bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden" style="padding:0">
       <div class="px-6 pt-6 pb-4">
         <h1 class="text-[24px] font-semibold text-brand-800 tracking-tight">${o.title}</h1>
@@ -369,4 +373,92 @@ function inputScreenHtml(o) {
       </div>
       ${body}
     </div>`;
+}
+
+/* ── Pantalla de carga inicial (rediseño D, ver templates/_d_boot.html) ──
+   Solo existe cuando se entró desde afuera o se recargó (el script inline
+   del parcial la elimina en cualquier otro caso). Se queda mínimo 4 s desde
+   que empezó la carga y, si el backend tarda más, hasta que terminen los
+   pasos pedidos ({clave: promesa}); cada uno marca su ✓ al resolverse.
+   Tope de 25 s para no dejar a nadie atrapado si algo nunca responde. */
+function dFinishBoot(steps) {
+  const el = document.getElementById('d-boot');
+  if (!el || !window.__dBoot) return;
+  const MIN_MS = 4000, MAX_MS = 25000;
+  const mark = (name) => el.querySelector(`[data-boot-step="${name}"]`)?.classList.add('is-ok');
+  const tracked = Object.entries(steps).map(([name, p]) =>
+    Promise.resolve(p).catch(() => {}).then(() => mark(name)));
+  const minWait = new Promise(r => setTimeout(r, Math.max(0, MIN_MS - performance.now())));
+  const cap = new Promise(r => setTimeout(r, Math.max(0, MAX_MS - performance.now())));
+  Promise.race([Promise.all([minWait, ...tracked]), cap]).then(() => {
+    el.classList.add('is-done');
+    setTimeout(() => el.remove(), 500);
+  });
+}
+
+/* ── Historial: respuesta inmediata al elegir un formulario (rediseño D) ──
+   Marca la fila como activa y cambia el título de la barra superior en el
+   mismo clic, sin esperar a que el backend termine de retomarlo (antes la
+   barra lateral recién cambiaba al volver a cargarse la lista). */
+function dMarkHistActive(sessionId) {
+  document.querySelectorAll('#wiz-history-list .d-hist').forEach(el => {
+    const on = el.dataset.historialItem === sessionId;
+    el.classList.toggle('is-active', on);
+    const btn = el.querySelector('.d-hist-main');
+    if (btn) { if (on) btn.setAttribute('aria-current', 'true'); else btn.removeAttribute('aria-current'); }
+    if (on) {
+      const t = el.querySelector('.d-hist-title');
+      const title = document.getElementById('d-req-title');
+      if (t && title) title.textContent = t.textContent;
+    }
+  });
+}
+
+/* ── "Descargar informe técnico": elegir PDF o Word ─────────────────────
+   Mismo informe (especificaciones técnicas, sin precios) en dos formatos:
+   PDF para publicar tal cual en ChileCompra, Word (.docx) para quien
+   necesite ajustar el texto. onPick(format) recibe 'pdf' | 'docx'. */
+function dOpenReportChooser(onPick) {
+  document.getElementById('d-report-chooser')?.remove();
+  const el = document.createElement('div');
+  el.id = 'd-report-chooser';
+  el.className = 'd-rc';
+  el.setAttribute('role', 'dialog');
+  el.setAttribute('aria-modal', 'true');
+  el.setAttribute('aria-labelledby', 'd-rc-title');
+  el.innerHTML = `
+    <div class="d-rc-backdrop" data-rc-close></div>
+    <div class="d-rc-card">
+      <button type="button" class="d-rc-x" data-rc-close aria-label="Cerrar">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" d="M6 18L18 6M6 6l12 12"/></svg>
+      </button>
+      <h2 id="d-rc-title">Descargar informe técnico</h2>
+      <p class="d-rc-sub">Especificaciones técnicas del requerimiento, sin precios ni información interna. Elige el formato:</p>
+      <div class="d-rc-opts">
+        <button type="button" class="d-rc-opt is-pdf" data-rc-format="pdf">
+          <span class="d-rc-ico" aria-hidden="true">
+            <svg width="34" height="40" viewBox="0 0 34 40"><path d="M3 2h19l9 9v27H3z" fill="#fff" stroke="#D93025" stroke-width="2" stroke-linejoin="round"/><path d="M22 2v9h9" fill="none" stroke="#D93025" stroke-width="2" stroke-linejoin="round"/><rect x="0" y="20" width="27" height="12" rx="2" fill="#D93025"/><text x="13.5" y="29.2" text-anchor="middle" font-family="Arial, sans-serif" font-size="8.5" font-weight="700" fill="#fff">PDF</text></svg>
+          </span>
+          <span class="d-rc-txt"><b>PDF</b><span>Listo para publicar en ChileCompra. Mantiene el formato exacto.</span></span>
+          <span class="d-rc-go" aria-hidden="true">Descargar</span>
+        </button>
+        <button type="button" class="d-rc-opt is-docx" data-rc-format="docx">
+          <span class="d-rc-ico" aria-hidden="true">
+            <svg width="34" height="40" viewBox="0 0 34 40"><path d="M3 2h19l9 9v27H3z" fill="#fff" stroke="#2B579A" stroke-width="2" stroke-linejoin="round"/><path d="M22 2v9h9" fill="none" stroke="#2B579A" stroke-width="2" stroke-linejoin="round"/><rect x="0" y="18" width="20" height="16" rx="2" fill="#2B579A"/><text x="10" y="29.6" text-anchor="middle" font-family="Arial, sans-serif" font-size="10.5" font-weight="700" fill="#fff">W</text><path d="M23 22h6M23 26h6M23 30h6" stroke="#2B579A" stroke-width="1.6" stroke-linecap="round"/></svg>
+          </span>
+          <span class="d-rc-txt"><b>Word (.docx)</b><span>Editable, por si necesitas ajustar el texto antes de publicar.</span></span>
+          <span class="d-rc-go" aria-hidden="true">Descargar</span>
+        </button>
+      </div>
+    </div>`;
+  document.body.appendChild(el);
+  const close = () => { el.remove(); document.removeEventListener('keydown', onKey, true); };
+  const onKey = (e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
+  document.addEventListener('keydown', onKey, true);
+  el.addEventListener('click', (e) => {
+    if (e.target.closest('[data-rc-close]')) { close(); return; }
+    const opt = e.target.closest('[data-rc-format]');
+    if (opt) { close(); onPick(opt.dataset.rcFormat); }
+  });
+  el.querySelector('[data-rc-format="pdf"]').focus();
 }

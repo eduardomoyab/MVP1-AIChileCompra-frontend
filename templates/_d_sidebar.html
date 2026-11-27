@@ -1,0 +1,82 @@
+{# Barra lateral del rediseño D, compartida por el inicio y los asistentes.
+   Variables: d_section (None en el inicio | 'Computadores' | 'Medicamentos'),
+   d_history (True en los asistentes: lista de formularios guardados). #}
+<aside id="wiz-history-sidebar" class="d-side hidden lg:flex">
+  <div class="d-side-brand">
+    <a href="{{ url_for('index') }}" class="d-side-logo" title="Ir al inicio">
+      <span class="d-cc"><img src="/imagenes/logo-chilecompra-blanco.png?v={{ av }}" alt="Dirección ChileCompra" /><i class="d-cc-bar" aria-hidden="true"></i></span>
+    </a>
+    <p class="d-side-app">Asistente IA · Compras Públicas</p>
+    {% if d_section %}
+    <a href="{{ url_for('index') }}" class="d-side-back">
+      <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7"/></svg>
+      Inicio · {{ d_section }}
+    </a>
+    {% else %}
+    <p class="d-side-back" style="cursor:default">Especificación técnica inteligente</p>
+    {% endif %}
+  </div>
+
+  {% if d_history %}
+  <button type="button" data-nuevo-formulario class="d-side-new">
+    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
+    Nuevo formulario
+  </button>
+  <p class="d-side-label">Formularios guardados</p>
+  <div id="wiz-history-list" class="d-side-list"></div>
+  {% else %}
+  <p class="d-side-acc-label">Accesos</p>
+  <nav class="d-side-nav" aria-label="Accesos">
+    <a href="/computadores?demo=1" class="d-acc">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M10 8.5l5 3.5-5 3.5z" fill="currentColor"/></svg>
+      <span><span class="d-acc-t">Cómo funciona</span><span class="d-acc-d">Recorrido guiado con un ejemplo de computadores</span></span>
+    </a>
+    {% if is_admin %}
+    <a href="/admin" class="d-acc">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 00.3 1.8l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-1.8-.3 1.7 1.7 0 00-1 1.5V21a2 2 0 11-4 0v-.1a1.7 1.7 0 00-1.1-1.5 1.7 1.7 0 00-1.8.3l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00.3-1.8 1.7 1.7 0 00-1.5-1H3a2 2 0 110-4h.1a1.7 1.7 0 001.5-1.1 1.7 1.7 0 00-.3-1.8l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 001.8.3H9a1.7 1.7 0 001-1.5V3a2 2 0 114 0v.1a1.7 1.7 0 001 1.5 1.7 1.7 0 001.8-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.8V9a1.7 1.7 0 001.5 1H21a2 2 0 110 4h-.1a1.7 1.7 0 00-1.5 1z"/></svg>
+      <span><span class="d-acc-t">Panel de administrador</span><span class="d-acc-d">Usuarios, accesos y consumo</span></span>
+    </a>
+    {% endif %}
+  </nav>
+  <div class="d-side-list"></div>
+  {% endif %}
+
+  <div class="d-side-account">
+    <div class="d-usage">
+      <div class="d-usage-row"><span>Uso diario de IA</span><span id="usage-text">—</span></div>
+      <div class="d-usage-track"><div id="usage-bar" class="h-full bg-emerald-500 transition-all duration-300" style="width:0%"></div></div>
+      <p id="usage-reset" class="d-usage-reset"></p>
+    </div>
+    <div class="d-user">
+      <span class="d-avatar" aria-hidden="true">{{ (user_name or user_email or '?')[:1]|upper }}</span>
+      <span class="d-user-txt">
+        <span class="d-user-name">{{ user_name or 'Usuario' }}</span>
+        {% if user_provider == 'google' %}<span class="d-user-sub">Cuenta Google</span>
+        {% elif user_provider == 'microsoft' %}<span class="d-user-sub">Cuenta Microsoft</span>
+        {% elif user_provider == 'mercadopublico' %}<span class="d-user-sub">Comprador · Mercado Público</span>
+        {% elif user_email %}<span class="d-user-sub">{{ user_email }}</span>{% endif %}
+      </span>
+    </div>
+    <div class="d-user-links">
+      {% if d_history %}<a href="/computadores?demo=1">Cómo funciona</a>{% endif %}
+      {% if is_admin and d_history %}<a href="/admin">Administrador</a>{% endif %}
+      <a href="/logout">Cerrar sesión</a>
+    </div>
+  </div>
+</aside>
+<div class="d-side-backdrop" data-d-menu></div>
+<script>
+  // Celular: el botón ☰ de la barra superior abre/cierra esta barra lateral.
+  document.addEventListener('click', function (e) {
+    var side = document.getElementById('wiz-history-sidebar');
+    var back = document.querySelector('.d-side-backdrop');
+    // Elegir un formulario o empezar uno nuevo cierra el panel.
+    if (side.classList.contains('is-open') && e.target.closest('[data-historial-resume], [data-nuevo-formulario]')) {
+      side.classList.remove('is-open'); back.classList.remove('is-open'); return;
+    }
+    if (!e.target.closest('[data-d-menu]')) return;
+    var open = !side.classList.contains('is-open');
+    side.classList.toggle('is-open', open);
+    back.classList.toggle('is-open', open);
+  });
+</script>

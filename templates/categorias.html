@@ -9,75 +9,114 @@
   {% include "_tailwind.html" %}
 
   <link rel="stylesheet" href="/static/css/style.css?v={{ av }}" />
+  {% include "_d_head.html" %}
 </head>
 
-<body class="h-screen flex flex-col bg-executive overflow-hidden">
+<body class="d-theme">
+{% set boot_sub = "Especificación técnica inteligente" %}
+{% set boot_steps = [("service", "Conectando con el servicio"), ("history", "Recuperando tus requerimientos")] %}
+{% include "_d_boot.html" %}
+<div class="d-app">
+  {% set d_section = None %}{% set d_history = False %}
+  {% include "_d_sidebar.html" %}
 
-  {% include "_header.html" %}
-
-  <main class="flex-1 overflow-y-auto">
-    <div class="max-w-5xl mx-auto px-5 lg:px-8 py-10 lg:py-14">
-      <div class="mb-8 lg:mb-10">
-        <h1 class="text-[26px] lg:text-[34px] font-semibold text-slate-900 leading-tight">
-          {% if user_name %}Hola, {{ user_name.split(' ')[0] }}.{% else %}Bienvenido.{% endif %}
-          <span class="font-normal" style="color:#76869d">¿Qué necesitas especificar hoy?</span>
-        </h1>
-        <p class="text-[14px] text-slate-500 mt-3 max-w-xl leading-relaxed">Selecciona una categoría para preparar la ficha técnica de tu compra con apoyo de IA y precios de referencia de Compra Ágil.</p>
+  <div class="d-main">
+    <header class="d-top">
+      <button type="button" data-d-menu class="d-icon-btn lg:hidden" aria-label="Abrir menú"><svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+      <a href="{{ url_for('index') }}" class="d-top-logo lg:hidden" aria-label="Inicio"><img src="/imagenes/logo-chilecompra.png" alt="ChileCompra" /></a>
+      <div class="d-top-title">
+        <span class="d-top-meta">Inicio</span>
+        <span class="d-top-name"><h1>{% if user_name %}Hola, {{ user_name.split(' ')[0] }}{% else %}Bienvenido{% endif %}</h1></span>
       </div>
+    </header>
 
-      {% if sections %}
-      <section aria-labelledby="home-new-title" class="home-sec-in mb-10">
-        <h2 id="home-new-title" class="text-[15px] font-semibold text-brand-800 mb-3">Nueva especificación</h2>
-        <div class="grid grid-cols-1 md:grid-cols-2 gap-4 w-full">
-          {% for s in sections %}
-          <a href="{{ url_for(s.route) }}"
-             class="group bg-white border border-slate-200/80 rounded-lg shadow-card hover:shadow-lift hover:border-brand-200 transition-all duration-200 px-6 py-5 flex items-center justify-between gap-5">
-            <div class="min-w-0">
-              <h3 class="text-[16px] font-semibold text-slate-900 mb-1">{{ s.label }}</h3>
-              <p class="text-[13px] text-slate-500 leading-relaxed">
-                {% if s.slug == "computadores" %}Ficha técnica con asistente y precios de referencia.
-                {% elif s.slug == "medicamentos" %}Buscador por principio activo, dosis o laboratorio.{% endif %}
-              </p>
-            </div>
-            <span class="flex-shrink-0 bg-brand-700 group-hover:bg-brand-800 text-white text-[13px] font-medium px-4 py-2 rounded-md transition-colors">Comenzar</span>
-          </a>
-          {% endfor %}
-        </div>
-      </section>
+    <main class="d-body d-home">
+      <div class="d-home-wrap">
+        {% with messages = get_flashed_messages(with_categories=true) %}
+        {% for category, message in messages %}
+        <div class="d-flash {{ 'is-error' if category == 'error' else '' }}" role="alert">{{ message }}</div>
+        {% endfor %}
+        {% endwith %}
 
-      {% if hist_cats %}
-      <section id="home-history" class="home-sec-in" aria-labelledby="home-hist-title" data-cats="{{ hist_cats|tojson|forceescape }}">
-        <h2 id="home-hist-title" class="text-[15px] font-semibold text-brand-800 mb-3">Tus requerimientos</h2>
-        <div class="flex items-end justify-between gap-4 border-b border-slate-200 mb-3">
-          <div id="home-hist-tabs" class="flex gap-7"></div>
-          <label class="flex items-center gap-2 bg-white border border-slate-300 rounded-md px-3 py-1.5 w-60 mb-2 focus-within:border-brand-500">
-            <svg class="w-4 h-4 text-slate-400 flex-shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path stroke-linecap="round" d="M20 20l-3.5-3.5"/></svg>
-            <span class="sr-only">Buscar por título</span>
-            <input id="home-hist-search" type="search" maxlength="100" placeholder="Buscar por título" autocomplete="off"
-                   class="w-full bg-transparent text-[13.5px] text-slate-800 placeholder-slate-400 outline-none">
-          </label>
+        <div class="d-home-hero">
+          <h2>¿Qué necesitas especificar hoy?</h2>
+          <p>Elige una categoría para preparar la ficha técnica de tu compra con apoyo de IA y precios de referencia de Convenio Marco y Compra Ágil.</p>
         </div>
-        <div class="bg-white border border-slate-200/80 rounded-lg shadow-card overflow-hidden">
-          <div class="grid gap-4 px-6 py-3 bg-slate-50 border-b border-slate-200 text-[12px] font-semibold text-slate-500" style="grid-template-columns:minmax(0,1fr) 150px 90px 130px">
-            <span>Requerimiento</span><span>Categoría</span><span>Compras</span><span>Actualizado</span>
+
+        {% if sections %}
+        <section aria-labelledby="home-new-title" class="home-sec-in">
+          <h3 id="home-new-title" class="d-home-h">Nueva especificación</h3>
+          <div class="d-cats">
+            {% for s in sections %}
+            <a href="{{ url_for(s.route) }}" class="d-cat">
+              <span class="d-cat-ico" aria-hidden="true">
+                {% if s.slug == "computadores" %}
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="3" y="4" width="18" height="12" rx="1.5"/><path d="M2 20h20"/></svg>
+                {% else %}
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="2.5" y="8.5" width="19" height="7" rx="3.5" transform="rotate(-35 12 12)"/><path d="M9.4 8.6l5.2 6.8"/></svg>
+                {% endif %}
+              </span>
+              <span class="d-cat-txt">
+                <span class="d-cat-title">{{ s.label }}</span>
+                <span class="d-cat-desc">
+                  {% if s.slug == "computadores" %}Notebooks, todo en uno y escritorio. Ficha técnica con IA y precios de Convenio Marco y Compra Ágil.
+                  {% elif s.slug == "medicamentos" %}Búsqueda por principio activo, dosis o laboratorio, con historial de compras públicas.{% endif %}
+                </span>
+              </span>
+              <span class="d-btn d-btn-dark d-cat-cta">Comenzar</span>
+            </a>
+            {% endfor %}
           </div>
-          <div id="home-hist-list"></div>
+        </section>
+
+        {% if hist_cats %}
+        <section id="home-history" class="home-sec-in" aria-labelledby="home-hist-title" data-cats="{{ hist_cats|tojson|forceescape }}">
+          <h3 id="home-hist-title" class="d-home-h">Tus requerimientos</h3>
+          <div class="d-hist-bar">
+            <div id="home-hist-tabs" class="d-hist-tabs"></div>
+            <label class="d-search">
+              <svg class="w-4 h-4 flex-shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path stroke-linecap="round" d="M20 20l-3.5-3.5"/></svg>
+              <span class="sr-only">Buscar por título</span>
+              <input id="home-hist-search" type="search" maxlength="100" placeholder="Buscar por título" autocomplete="off">
+            </label>
+          </div>
+          <div class="d-table">
+            <div class="d-table-head" style="grid-template-columns:minmax(0,1fr) 150px 90px 130px">
+              <span>Requerimiento</span><span>Categoría</span><span>Compras</span><span>Actualizado</span>
+            </div>
+            <div id="home-hist-list"></div>
+          </div>
+          <div id="home-hist-pager" class="hidden flex items-center justify-between mt-3"></div>
+        </section>
+        {% endif %}
+        {% else %}
+        <div class="d-empty-card">
+          <p class="d-empty-title">Sin secciones habilitadas</p>
+          <p>Tu cuenta todavía no tiene ninguna sección habilitada. Pídele a un administrador que te asigne acceso en el módulo Aplicaciones del panel.</p>
         </div>
-        <div id="home-hist-pager" class="hidden flex items-center justify-between mt-3"></div>
-      </section>
-      {% endif %}
-      {% else %}
-      <div class="bg-white border border-slate-200/80 rounded-2xl shadow-card p-8 max-w-lg">
-        <p class="text-[14px] font-semibold text-slate-800 mb-1.5">Sin secciones habilitadas</p>
-        <p class="text-[13px] text-slate-500 leading-relaxed">Tu cuenta todavía no tiene ninguna sección habilitada. Pídele a un administrador que te asigne acceso en el módulo Aplicaciones del panel.</p>
+        {% endif %}
+
+        <div class="d-partners d-home-partners">
+          <span>Desarrollado en colaboración con</span>
+          <div>
+            <img src="/imagenes/logo-uch-gris.png" alt="Universidad de Chile" style="height:26px" />
+            <img src="/imagenes/logo-ucberkeley-gris.png" alt="UC Berkeley" style="height:22px" />
+            <img src="/imagenes/logo-ocp-gris.png" alt="Open Contracting Partnership" style="height:24px" />
+          </div>
+        </div>
       </div>
-      {% endif %}
-    </div>
-  </main>
+    </main>
+  </div>
+</div>
 
   {% include "_session_modal.html" %}
 
   <script src="/static/js/shell.js?v={{ av }}"></script>
   <script src="/static/js/home.js?v={{ av }}"></script>
+  <script>
+    document.addEventListener('DOMContentLoaded', function () {
+      dFinishBoot({ service: window.__dUsageReady, history: window.__homeReady });
+    });
+  </script>
 </body>
 </html>

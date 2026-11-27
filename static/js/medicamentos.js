@@ -151,6 +151,7 @@ function analizar() {
   icon.classList.add('animate-spin');
   hint.textContent = 'Analizando...';
   analyzingNow = true;
+  renderDocPreview();
   showAnalyzing(btn, [
     'Leyendo tu requerimiento...',
     'Identificando principio activo y presentación...',
@@ -205,6 +206,7 @@ function handleMedEvent(data) {
   switch (data.type) {
     case 'ficha_update':
       data.updates.forEach(u => { ficha[u.attribute] = u; });
+      if (analyzingNow) renderDocPreview(); // el documento se arma mientras la IA responde
       renderScreen();
       break;
     case 'message':
@@ -407,22 +409,166 @@ function clearOptionalAttr(attr) {
 
 /* ── Barra de progreso + precio mini ────────────────────────────── */
 
+// Rediseño D (igual que Computadores): cuatro etapas con nombre, siempre
+// visibles; las ya alcanzadas se pueden tocar para ir directo.
+function wizardStage() {
+  if (showingTextScreen) return (addedNotice && addedNotice.sid === SESSION_ID && cart.length) ? 4 : 0;
+  if (companionsPending || currentStepIndex < CORE_STEPS.length) return 1;
+  if (currentStepIndex === OPTIONAL_STEP_INDEX) return 2;
+  return 3;
+}
+
 function updateProgressBar() {
-  if (showingTextScreen) {
-    progressWrap.classList.add('hidden');
+  progressWrap.classList.remove('hidden');
+  const stage = wizardStage();
+  const hasDraft = ficha.principio_activo?.value != null && ficha.principio_activo.value !== '';
+  const labels = ['Describir', 'Ficha técnica', 'Detalles', 'Precios y cotización'];
+  progressSegments.innerHTML = labels.map((label, i) => {
+    const done = i < stage;
+    const active = i === stage;
+    const reachable = i === 0 || hasDraft;
+    return `${i ? '<span class="d-step-sep" aria-hidden="true"></span>' : ''}
+      <button type="button" data-goto-stage="${i}" class="d-step ${active ? 'is-active' : ''} ${done ? 'is-done' : ''}" ${reachable && !active ? '' : 'disabled'} ${active ? 'aria-current="step"' : ''}>
+        <span class="d-step-n">${done ? '✓' : i + 1}</span><span class="d-step-label">${label}</span>
+      </button>`;
+  }).join('');
+  if (backBtn) backBtn.disabled = showingTextScreen;
+}
+
+function gotoStage(i) {
+  editingOptionalAttr = null;
+  companionsPending = false;
+  if (i === 0) { showingTextScreen = true; renderScreen(); return; }
+  showingTextScreen = false;
+  addedNotice = null;
+  if (i === 1) {
+    const firstUnfilled = CORE_STEPS.findIndex(a => ficha[a]?.value == null || ficha[a]?.value === '');
+    gotoStep(firstUnfilled === -1 ? 0 : firstUnfilled);
     return;
   }
-  progressWrap.classList.remove('hidden');
+  currentStepIndex = i === 2 ? OPTIONAL_STEP_INDEX : TOTAL_STEPS;
+  renderScreen();
+}
 
-  const segs = [];
-  for (let i = 0; i < TOTAL_STEPS; i++) {
-    let cls = 'bg-slate-200';
-    if (companionsPending && i === 0) cls = 'bg-violet-500';
-    else if (i < currentStepIndex) cls = 'bg-brand-800';
-    else if (i === currentStepIndex) cls = 'bg-brand-600';
-    segs.push(`<div class="h-1 flex-1 rounded-full ${cls} transition-colors"></div>`);
+// Salto directo a un atributo (filas del acordeón). Igual que goBack(): si ya
+// estaba confirmado, se vuelve a mostrar el selector para poder cambiarlo.
+function gotoStep(i) {
+  editingOptionalAttr = null;
+  companionsPending = false;
+  if (i >= CORE_STEPS.length) { currentStepIndex = i; renderScreen(); return; }
+  const attr = CORE_STEPS[i];
+  if (confirmedAttrs.has(attr)) { confirmedAttrs.delete(attr); forceChooseAttrs.add(attr); }
+  currentStepIndex = i;
+  renderScreen();
+  refreshFacetsFor([attr]);
+}
+
+// "Confirmar todo lo detectado": acepta de una vez lo que la IA completó.
+function confirmAllAi() {
+  CORE_STEPS.forEach(attr => {
+    const f = ficha[attr];
+    if (f && f.value != null && f.value !== '' && f.source === 'ai') { confirmedAttrs.add(attr); forceChooseAttrs.delete(attr); }
+  });
+  const firstUnfilled = CORE_STEPS.findIndex(a => ficha[a]?.value == null || ficha[a]?.value === '');
+  currentStepIndex = firstUnfilled === -1 ? OPTIONAL_STEP_INDEX : firstUnfilled;
+  renderScreen();
+  if (firstUnfilled !== -1) refreshFacetsFor([CORE_STEPS[firstUnfilled]]);
+}
+
+// Barra superior: nombre del formulario, conteo de compras y resumen
+// ejecutivo (solo con al menos una compra).
+let _medSessions = [];
+function updateTopBar() {
+  const titleEl = document.getElementById('d-req-title');
+  if (!titleEl) return;
+  const s = _medSessions.find(x => x.session_id === SESSION_ID);
+  titleEl.textContent = s ? s.title : 'Formulario nuevo';
+  const rename = document.getElementById('d-req-rename');
+  if (rename) { rename.classList.toggle('hidden', !s); rename.dataset.historialRename = SESSION_ID; }
+  const n = cart.length;
+  const countEl = document.getElementById('d-top-count');
+  if (countEl) countEl.textContent = `${n} compra${n === 1 ? '' : 's'}`;
+  const nEl = document.getElementById('d-top-cart-n');
+  if (nEl) nEl.textContent = String(n);
+  const rs = document.getElementById('d-top-resumen');
+  if (rs) {
+    rs.disabled = n === 0;
+    rs.title = n === 0 ? 'Agrega al menos una compra para ver el resumen ejecutivo de este requerimiento'
+      : 'Totales, precios de mercado y proveedores de este requerimiento';
   }
-  progressSegments.innerHTML = segs.join('');
+}
+
+/* ── Ficha en acordeón (rediseño D, igual que Computadores) ─────────── */
+function faBadge(source) {
+  const lbl = { ai: 'IA', user: 'Tú' }[source];
+  return lbl ? `<span class="fa-badge ${source}">${lbl}</span>` : '';
+}
+
+function coreRowHtml(attr, i) {
+  const f = ficha[attr];
+  const has = f && f.value != null && f.value !== '';
+  const aiPending = has && f.source === 'ai' && !confirmedAttrs.has(attr);
+  const done = has && !aiPending;
+  const valHtml = has ? formatAttrValue(f.value) : `<span class="fa-empty">${i < currentStepIndex ? 'Omitido' : 'Por definir'}</span>`;
+  return `
+    <button type="button" data-goto-step="${i}" class="fa-row ${done ? 'is-done' : 'is-pending'}">
+      <span class="fa-n">${done ? '✓' : i + 1}</span>
+      <span class="fa-lbl">${escapeHtml(STEP_LABELS[attr])}</span>
+      <span class="fa-val">${valHtml}</span>
+      ${has ? faBadge(f.source) : ''}
+      <span class="fa-cta">${done ? 'Cambiar' : aiPending ? 'Revisar' : 'Definir'}</span>
+    </button>`;
+}
+
+function optionalRowHtml() {
+  const filled = OPTIONAL_ATTRS.filter(a => ficha[a]?.value != null && ficha[a]?.value !== '');
+  const summary = filled.length
+    ? filled.map(a => `${escapeHtml(ATTR_LABELS[a])}: ${formatAttrValue(ficha[a].value)}`).join(' · ')
+    : '<span class="fa-empty">Laboratorio, tamaño del envase (opcional)</span>';
+  const reached = currentStepIndex > OPTIONAL_STEP_INDEX;
+  return `
+    <button type="button" data-goto-step="${OPTIONAL_STEP_INDEX}" class="fa-row ${reached || filled.length ? 'is-done' : 'is-pending'}">
+      <span class="fa-n">${reached || filled.length ? '✓' : CORE_STEPS.length + 1}</span>
+      <span class="fa-lbl">Detalles opcionales</span>
+      <span class="fa-val">${summary}</span>
+      <span class="fa-cta">${filled.length ? `${filled.length} de ${OPTIONAL_ATTRS.length}` : 'Agregar'}</span>
+    </button>`;
+}
+
+function fichaAccordionHtml(innerHtml) {
+  const editIdx = editingItemId ? cart.findIndex(i => i.id === editingItemId) : -1;
+  const num = String((editIdx >= 0 ? editIdx : cart.length) + 1).padStart(2, '0');
+  const filled = CORE_STEPS.filter(a => ficha[a]?.value != null && ficha[a]?.value !== '').length;
+  const aiPending = CORE_STEPS.filter(a => { const f = ficha[a]; return f && f.value != null && f.value !== '' && f.source === 'ai' && !confirmedAttrs.has(a); });
+  const aiBar = (aiPending.length >= 2 && !companionsPending && currentStepIndex < CORE_STEPS.length) ? `
+    <div class="fa-ai">
+      <span>La IA completó <b>${aiPending.length} atributos clave</b> desde tu descripción. Revísalos de a uno o acéptalos de una vez.</span>
+      <button type="button" data-confirm-all-ai>Confirmar todo lo detectado</button>
+    </div>` : '';
+  const openIdx = companionsPending ? 0 : currentStepIndex;
+  const open = `<div class="fa-open">${innerHtml}</div>`;
+  const rows = CORE_STEPS.map((attr, i) => i === openIdx ? open : coreRowHtml(attr, i)).join('');
+  const optRow = (!companionsPending && currentStepIndex === OPTIONAL_STEP_INDEX) ? open : optionalRowHtml();
+  const median = priceData && priceData.mediana != null ? priceData.mediana : null;
+  return `
+    <div class="fa">
+      <div class="fa-head">
+        <div>
+          <h2>${editIdx >= 0 ? `Editando la compra ${num}` : `Ficha técnica · compra ${num}`}</h2>
+          <p>Lo detectado por la IA queda marcado. Toca cualquier fila para cambiarla.</p>
+        </div>
+        <span class="fa-prog">${filled}/${CORE_STEPS.length}<i><b style="width:${filled / CORE_STEPS.length * 100}%"></b></i></span>
+      </div>
+      ${aiBar}
+      ${rows}
+      ${optRow}
+      <button type="button" data-goto-stage="3" class="fa-row is-pending">
+        <span class="fa-n">${CORE_STEPS.length + 2}</span>
+        <span class="fa-lbl">Precios y cotización</span>
+        <span class="fa-val">${median != null ? `Referencia <b class="mono">${escapeHtml(formatCLP(median))}</b>` : (priceHintDesde != null ? `Desde <b class="mono">${escapeHtml(formatCLP(priceHintDesde))}</b>` : '<span class="fa-empty">Historial de compras públicas</span>')}</span>
+        <span class="fa-cta">Ver precios</span>
+      </button>
+    </div>`;
 }
 
 function renderPriceMini() {
@@ -430,13 +576,13 @@ function renderPriceMini() {
     priceMiniEl.classList.add('hidden');
   } else if (priceData && priceData.mediana != null) {
     // precio preciso (ya se eligió unidad_venta) -- sin "desde", es el real.
-    priceMiniEl.textContent = formatCLP(priceData.mediana);
+    priceMiniEl.innerHTML = `<small>Ref.</small>${escapeHtml(formatCLP(priceData.mediana))}`;
     priceMiniEl.classList.remove('hidden');
   } else if (priceHintDesde != null) {
     // todavía sin unidad_venta -- solo un indicio (la más barata entre
     // unidades), marcado como "desde" para no aparentar precisión que
     // todavía no hay.
-    priceMiniEl.textContent = `desde ${formatCLP(priceHintDesde)}`;
+    priceMiniEl.innerHTML = `<small>Desde</small>${escapeHtml(formatCLP(priceHintDesde))}`;
     priceMiniEl.classList.remove('hidden');
   } else {
     priceMiniEl.classList.add('hidden');
@@ -451,6 +597,7 @@ let inputMode = 'texto';     // pestaña de la pantalla de ingreso: 'texto' | 'm
 let textoDraft = '';         // lo escrito, para no perderlo al cambiar de pestaña
 let editingOptionalAttr = null; // detalle opcional en edición de a uno, o null (ver optionalAttrEditScreenHtml)
 
+let _lastScreenKey = null;
 function renderScreen() {
   if (analyzingNow) return;
   updateProgressBar();
@@ -461,15 +608,22 @@ function renderScreen() {
   if (showingTextScreen) {
     html = (addedNotice && addedNotice.sid === SESSION_ID && cart.length) ? addedScreenHtml() : textoScreenHtml();
   } else if (companionsPending) {
-    html = companionScreenHtml();
+    html = fichaAccordionHtml(companionScreenHtml());
   } else if (currentStepIndex < CORE_STEPS.length) {
-    html = stepScreenHtml(CORE_STEPS[currentStepIndex], currentStepIndex);
+    html = fichaAccordionHtml(stepScreenHtml(CORE_STEPS[currentStepIndex], currentStepIndex));
   } else if (currentStepIndex === OPTIONAL_STEP_INDEX) {
-    html = editingOptionalAttr ? optionalAttrEditScreenHtml(editingOptionalAttr) : detallesScreenHtml();
+    html = fichaAccordionHtml(editingOptionalAttr ? optionalAttrEditScreenHtml(editingOptionalAttr) : detallesScreenHtml());
   } else {
     html = resumenScreenHtml();
   }
 
+  // Al cambiar de etapa/atributo se vuelve arriba (el área de trabajo tiene su propio scroll).
+  const screenKey = showingTextScreen ? `t${addedNotice ? 'a' : ''}` : `${companionsPending ? 'c' : currentStepIndex}:${editingOptionalAttr || ''}`;
+  if (screenKey !== _lastScreenKey) {
+    const body = screenEl.closest('.d-body');
+    if (body) body.scrollTop = 0;
+    _lastScreenKey = screenKey;
+  }
   screenEl.classList.add('med-screen-enter');
   screenEl.innerHTML = html;
   // fuerza reflow para que la transición de salida de la clase se note
@@ -477,6 +631,9 @@ function renderScreen() {
   screenEl.classList.remove('med-screen-enter');
 
   bindScreenEvents();
+  screenEl.querySelectorAll('[data-goto-step]').forEach(btn => btn.addEventListener('click', () => gotoStep(Number(btn.dataset.gotoStep))));
+  const confirmAllBtn = screenEl.querySelector('[data-confirm-all-ai]');
+  if (confirmAllBtn) confirmAllBtn.addEventListener('click', confirmAllAi);
   if (showingTextScreen) {
     const ti = document.getElementById('med-texto-input');
     if (ti && textoDraft) ti.value = textoDraft;
@@ -522,17 +679,17 @@ function addedScreenHtml() {
         <!-- 2. PDF -- documento para subir a ChileCompra -->
         <div class="flex items-center justify-between gap-4 border border-slate-200 rounded-xl px-5 py-4">
           <div class="min-w-0 flex items-center gap-3">
-            <span class="w-9 h-9 rounded-lg bg-red-50 text-red-600 flex items-center justify-center flex-shrink-0">
+            <span class="w-9 h-9 rounded-lg bg-slate-100 text-slate-700 flex items-center justify-center flex-shrink-0">
               <svg class="w-[18px] h-[18px]" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
             </span>
             <div class="min-w-0">
               <p class="text-[14px] font-semibold text-slate-800">Subir a ChileCompra</p>
-              <p class="text-[12.5px] text-slate-500 mt-1 leading-relaxed">Descarga el documento técnico en PDF, listo para publicar como requerimiento -- sin precios ni información interna.</p>
+              <p class="text-[12.5px] text-slate-500 mt-1 leading-relaxed">Descarga el informe técnico en PDF o Word, listo para publicar como requerimiento -- sin precios ni información interna.</p>
             </div>
           </div>
-          <button type="button" data-pdf-action class="flex-shrink-0 inline-flex items-center gap-1.5 px-4 py-2.5 bg-red-600 hover:bg-red-700 text-white text-[12.5px] font-semibold rounded-lg transition-colors whitespace-nowrap disabled:opacity-50 disabled:cursor-not-allowed">
+          <button type="button" data-pdf-action class="flex-shrink-0 inline-flex items-center gap-1.5 px-4 py-2.5 bg-[#0b1a2e] hover:bg-[#13294a] text-white text-[12.5px] font-semibold rounded-lg transition-colors whitespace-nowrap disabled:opacity-50 disabled:cursor-not-allowed">
             <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H8a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
-            Descargar PDF
+            Descargar informe técnico
           </button>
         </div>
 
@@ -575,8 +732,9 @@ function textoScreenHtml() {
       </div>
       <button type="button" data-nuevo-requerimiento-completo class="flex-shrink-0 text-[11px] font-medium text-emerald-700 hover:text-emerald-900 underline whitespace-nowrap">¿Requerimiento distinto?</button>
     </div>` : '';
-  return inputScreenHtml({
+  return `<div class="d-input">${inputScreenHtml({
     prefix: 'med',
+    hideStepper: true,
     bannersHtml: continuingBanner,
     title: '¿Qué medicamento necesitas?',
     mode: inputMode,
@@ -594,7 +752,7 @@ function textoScreenHtml() {
       options: null,
       buttonLabel: 'Elegir el principio activo',
     },
-  });
+  })}</div>`;
 }
 
 function stepScreenHtml(attr, index) {
@@ -602,16 +760,22 @@ function stepScreenHtml(attr, index) {
   const hasAiPending = current && current.value != null && current.source === 'ai' &&
                         !confirmedAttrs.has(attr) && !forceChooseAttrs.has(attr);
 
+  // Rediseño D: sugerencia de la IA en una sola franja dentro de la fila
+  // abierta del acordeón (mismos data-confirm / data-choose).
   if (hasAiPending) {
     return `
       <div class="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm">
-        <span class="inline-flex items-center text-[10.5px] font-semibold text-brand-700 bg-brand-50 border border-brand-100 rounded-full px-2.5 py-1 mb-3">Sugerido por IA</span>
-        <h2 class="text-[22px] font-semibold text-brand-800 tracking-tight mb-4">${STEP_LABELS[attr]}</h2>
-        <p class="text-[14px] text-slate-500 mb-1">Vimos que necesitas</p>
-        <p class="text-[26px] font-semibold text-slate-900 tracking-tight mb-6">${formatAttrValue(current.value)}</p>
-        <div class="flex gap-2">
-          <button type="button" data-confirm="${attr}" class="flex-1 py-2.5 bg-brand-600 hover:bg-brand-700 text-white text-[13.5px] font-semibold rounded-lg transition-colors">Sí, es correcto</button>
-          <button type="button" data-choose="${attr}" class="px-4 py-2.5 bg-white border border-slate-200 hover:border-brand-300 text-slate-600 text-[13.5px] font-medium rounded-lg transition-colors">Elegir otro</button>
+        <div class="flex items-center gap-2.5 mb-3">
+          <span class="step-badge">${index + 1}</span>
+          <p class="text-[11px] font-semibold text-brand-600 uppercase tracking-wide">${STEP_LABELS[attr]}</p>
+          <span class="ml-auto text-[10.5px] font-semibold text-violet-700 bg-violet-50 border border-violet-200 rounded px-2 py-0.5">Detectado por IA</span>
+        </div>
+        <div class="fa-sug">
+          <span class="fa-sug-val">${formatAttrValue(current.value)}</span>
+          <span class="ml-auto flex items-center gap-3">
+            <button type="button" data-choose="${attr}" class="text-[13px] font-medium text-slate-600 hover:text-brand-700 transition-colors">Elegir otro</button>
+            <button type="button" data-confirm="${attr}" class="px-5 py-2 bg-brand-600 hover:bg-brand-700 text-white text-[13.5px] font-semibold rounded-lg transition-colors">Confirmar</button>
+          </span>
         </div>
       </div>`;
   }
@@ -1337,6 +1501,7 @@ function renderCartBar() {
   cartPanelCount.textContent = cartSummaryText();
   const docActions = document.getElementById('doc-actions');
   if (docActions) docActions.classList.toggle('hidden', n === 0);
+  updateTopBar();
   renderDocPreview();
 }
 
@@ -1346,15 +1511,22 @@ function renderCartBar() {
 // No incluye las descripciones IA para licitación (esas son lazy, solo se
 // generan al descargar el PDF -- generarlas acá en vivo gastaría tokens
 // por cada tecleo sin necesidad).
+let _docDraftSig = {}; // último borrador pintado -- ver newKeys
 function renderDocPreview() {
   const wrap = document.getElementById('med-doc-preview');
   if (!wrap) return;
 
   const draftAttrs = {};
   ATTR_ORDER.forEach(a => { if (ficha[a]?.value != null && ficha[a]?.value !== '') draftAttrs[a] = ficha[a].value; });
-  const hasDraft = !showingTextScreen && Object.keys(draftAttrs).length > 0;
+  const hasDraft = (!showingTextScreen || analyzingNow) && Object.keys(draftAttrs).length > 0;
+  const draftSig = {};
+  Object.entries(draftAttrs).forEach(([k, v]) => { draftSig[k] = JSON.stringify(v); });
+  const newKeys = new Set(Object.keys(draftSig).filter(k => _docDraftSig[k] !== draftSig[k]));
+  _docDraftSig = hasDraft ? draftSig : {};
+  const draftOpts = { newKeys, pending: CORE_STEPS.filter(a => !(a in draftAttrs)) };
+  const drafting = hasDraft || analyzingNow;
 
-  if (!cart.length && !hasDraft) {
+  if (!cart.length && !drafting) {
     wrap.innerHTML = `
       <div class="pdf-wrap">
         <div class="doc-logo">${DOC_LOGO_HTML}</div>
@@ -1371,14 +1543,14 @@ function renderDocPreview() {
   const draftBlock = (tag, idx) => `
     <div class="req-draft">
       <p class="req-draft-tag">${tag}</p>
-      ${reqBlockHtml({ nombre: null, atributos: draftAttrs, descripcion: null }, idx)}
+      ${reqBlockHtml({ nombre: null, atributos: draftAttrs, descripcion: null }, idx, draftOpts)}
     </div>`;
-  const nItems = cart.length + (hasDraft && !replacing ? 1 : 0);
+  const nItems = cart.length + (drafting && !replacing ? 1 : 0);
   const sections = cart.map((item, i) => (replacing && i === editIdx) ? draftBlock('En edición', i + 1) : reqBlockHtml(item, i + 1)).join('');
-  const draftHtml = (hasDraft && !replacing) ? `
+  const draftHtml = (drafting && !replacing) ? `
     <div class="req-draft">
-      <p class="req-draft-tag">En construcción</p>
-      ${reqBlockHtml({ nombre: null, atributos: draftAttrs, descripcion: null }, cart.length + 1)}
+      <p class="req-draft-tag">${analyzingNow ? 'Analizando tu descripción…' : 'En construcción'}</p>
+      ${reqBlockHtml({ nombre: null, atributos: draftAttrs, descripcion: null }, cart.length + 1, draftOpts)}
     </div>` : '';
 
   wrap.innerHTML = `
@@ -1507,11 +1679,20 @@ function joinEsMed(list) {
   return list.length <= 1 ? list.join('') : list.slice(0, -1).join(', ') + ' y ' + list[list.length - 1];
 }
 
-function reqBlockHtml(item, index) {
+// opts (solo el borrador): newKeys = filas recién aparecidas (se animan),
+// pending = atributos clave aún sin valor (línea gris).
+function reqBlockHtml(item, index, opts = {}) {
   const a = item.atributos || {};
   const specs = ATTR_ORDER.filter(k => k !== 'cantidad_requerida' && a[k] != null && a[k] !== '' && !(Array.isArray(a[k]) && !a[k].length));
+  let nNew = 0;
   const rows = specs
-    .map(k => `<tr><td class="lbl">${escapeHtml(ATTR_LABELS[k] || k)}</td><td class="val">${escapeHtml(attrTextMed(k, a[k]))}</td></tr>`)
+    .map(k => {
+      const anim = opts.newKeys && opts.newKeys.has(k) ? ` class="req-row-new" style="--d:${(nNew++) * 110}ms"` : '';
+      return `<tr${anim}><td class="lbl">${escapeHtml(ATTR_LABELS[k] || k)}</td><td class="val">${escapeHtml(attrTextMed(k, a[k]))}</td></tr>`;
+    })
+    .join('');
+  const pendingRows = (opts.pending || [])
+    .map(k => `<tr class="req-row-pending"><td class="lbl">${escapeHtml(ATTR_LABELS[k] || k)}</td><td class="val"><i aria-label="pendiente"></i></td></tr>`)
     .join('');
   const free = ATTR_ORDER
     .filter(k => k !== 'cantidad_requerida' && !specs.includes(k))
@@ -1526,8 +1707,8 @@ function reqBlockHtml(item, index) {
       </div>
       ${item.descripcion ? `<div class="req-descbox"><p class="req-lbl req-lbl-blue">Descripción del producto requerido</p><p>${escapeHtml(item.descripcion)}</p></div>` : ''}
       <p class="req-lbl">Características técnicas requeridas</p>
-      <table class="req-table">${rows}</table>
-      ${free.length && rows ? `<p class="req-free"><b>Sin exigencia:</b> ${escapeHtml(joinEsMed(free))}.</p>` : ''}
+      <table class="req-table">${rows}${pendingRows}</table>
+      ${free.length && rows && !pendingRows ? `<p class="req-free"><b>Sin exigencia:</b> ${escapeHtml(joinEsMed(free))}.</p>` : ''}
     </div>`;
 }
 
@@ -1654,7 +1835,9 @@ document.getElementById('cart-empty-btn').addEventListener('click', () => {
    para adjuntarlo al requerimiento en ChileCompra. Los precios y las
    comparaciones viven en el resumen ejecutivo. */
 
-function downloadRequerimientosPDF() {
+// format: 'pdf' | 'docx' -- mismo informe técnico en ambos (ver docx_service en el backend).
+function downloadRequerimientosPDF(format = 'pdf') {
+  const ext = format === 'docx' ? 'docx' : 'pdf';
   if (!cart.length) return;
   cartPdfBtn.disabled = true;
   document.querySelectorAll('[data-pdf-action]').forEach(b => { b.disabled = true; });
@@ -1682,7 +1865,7 @@ function downloadRequerimientosPDF() {
     : Promise.resolve();
 
   ensure
-    .then(() => apiFetch('/api/medicamentos/pdf', {
+    .then(() => apiFetch(`/api/medicamentos/${ext}`, {
       method: 'POST',
       headers: _headers(),
       body: JSON.stringify({
@@ -1698,19 +1881,19 @@ function downloadRequerimientosPDF() {
     }))
     .then(r => {
       if (!r) return null;           // sesión vencida: apiFetch ya mostró el aviso
-      if (!r.ok) throw new Error(`PDF ${r.status}`);
+      if (!r.ok) throw new Error(`${ext} ${r.status}`);
       return r.blob();
     })
     .then(blob => {
       if (!blob) return;
-      downloadBlob(blob, `especificaciones-tecnicas-medicamentos-${SESSION_ID.slice(0, 6).toLowerCase()}.pdf`);
+      downloadBlob(blob, `especificaciones-tecnicas-medicamentos-${SESSION_ID.slice(0, 6).toLowerCase()}.${ext}`);
       fetch(`/api/track/${SESSION_ID}`, {
-        method: 'POST', headers: _headers(), body: JSON.stringify({ tipo: 'medicamento_pdf_download' }),
+        method: 'POST', headers: _headers(), body: JSON.stringify({ tipo: `medicamento_${ext}_download` }),
       }).catch(() => {});
     })
     .catch(err => {
-      console.error('Error generando el PDF:', err);
-      alert('No pudimos generar el PDF. Intenta de nuevo en unos segundos.');
+      console.error('Error generando el informe técnico:', err);
+      alert('No pudimos generar el informe técnico. Intenta de nuevo en unos segundos.');
     })
     .finally(() => {
       cartPdfBtn.disabled = false;
@@ -1734,13 +1917,13 @@ window.SUMMARY_CFG = {
   relaxed: () => [],
   revisados: () => [],
   closeCart: () => closeCartPanel(),
-  downloadPdf: () => downloadRequerimientosPDF(),
+  downloadPdf: () => dOpenReportChooser(downloadRequerimientosPDF),
 };
 
 /* ── Wiring general ──────────────────────────────────────────────── */
 
 function loadSchema() {
-  apiFetch('/api/medicamentos/schema', { headers: _headers() })
+  return apiFetch('/api/medicamentos/schema', { headers: _headers() })
     .then(r => r && r.ok ? r.json() : null)
     .then(data => {
       if (!data) return;
@@ -1756,8 +1939,14 @@ function loadSchema() {
 const historyUI = createHistoryUI({
   slug: 'medicamentos',
   getSessionId: () => SESSION_ID,
-  onResume: (sid) => resumeSession(sid),
+  onResume: (sid) => {
+    // Respuesta inmediata: fila marcada, título y "Retomando..." en el mismo clic.
+    dMarkHistActive(sid);
+    screenEl.innerHTML = loadingScreenHtml('Retomando tu formulario...');
+    resumeSession(sid);
+  },
   onDeletedActive: () => nuevoFormulario(),
+  onLoaded: (items) => { _medSessions = items || []; updateTopBar(); },
 });
 
 function loadingScreenHtml(text) {
@@ -1822,26 +2011,31 @@ function nuevoFormulario() {
 }
 
 document.addEventListener('DOMContentLoaded', () => {
-  loadSchema();
+  const schemaLoaded = loadSchema();
 
   const nuevoBtn = document.querySelector('[data-nuevo-formulario]');
   if (nuevoBtn) nuevoBtn.addEventListener('click', nuevoFormulario);
-  historyUI.renderSidebar();
+  const historyLoaded = historyUI.renderSidebar();
+  const topCart = document.getElementById('d-top-cart');
+  if (topCart) topCart.addEventListener('click', openCartPanel);
 
-  cartPdfBtn.addEventListener('click', downloadRequerimientosPDF);
+  cartPdfBtn.addEventListener('click', () => dOpenReportChooser(downloadRequerimientosPDF));
 
   // Acciones del documento (cabecera de la vista previa y pantalla "Compra agregada").
   document.addEventListener('click', (e) => {
     if (e.target.closest('[data-resumen-action]')) { openResumen(); return; }
-    if (e.target.closest('[data-pdf-action]')) downloadRequerimientosPDF();
+    if (e.target.closest('[data-pdf-action]')) { dOpenReportChooser(downloadRequerimientosPDF); return; }
+    const stageBtn = e.target.closest('[data-goto-stage]');
+    if (stageBtn && !stageBtn.disabled) gotoStage(Number(stageBtn.dataset.gotoStage));
   });
 
   // Retomar automáticamente el formulario en el que se estaba trabajando en
   // esta pestaña (o el que se abrió desde el historial del inicio).
   const rememberedId = getRememberedSession();
+  let formReady = Promise.resolve();
   if (rememberedId) {
     screenEl.innerHTML = loadingScreenHtml('Retomando tu formulario...');
-    resumeSession(rememberedId, {
+    formReady = resumeSession(rememberedId, {
       onFail: () => {
         try { sessionStorage.removeItem(CURRENT_SESSION_KEY); } catch (e) {}
         renderCartBar();
@@ -1852,4 +2046,5 @@ document.addEventListener('DOMContentLoaded', () => {
     renderCartBar();
     renderScreen();
   }
+  dFinishBoot({ schema: schemaLoaded, history: historyLoaded, form: formReady });
 });

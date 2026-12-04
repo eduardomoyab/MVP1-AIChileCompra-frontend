@@ -262,8 +262,8 @@ def check_access(email: str):
     try:
         resp = httpx.get(
             f"{api_url}/api/auth/check_access",
-            params={"email": email},
-            headers={"x-api-key": api_key},
+            # Correo en header, no en la URL: la URL queda en los logs de acceso.
+            headers={"x-api-key": api_key, "x-user-email": email},
             timeout=10,
         )
         resp.raise_for_status()

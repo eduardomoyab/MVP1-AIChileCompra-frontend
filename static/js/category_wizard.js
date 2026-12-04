@@ -673,7 +673,28 @@ function updateTopBar() {
   }
 }
 
+// Varias acciones seguidas (cada cambio de atributo, carrito, título) piden
+// refrescar el historial; si ya hay una consulta en curso, se agenda UNA
+// sola más al terminar en vez de disparar una por acción (en los logs se
+// veían 3-4 /sessions por segundo). Todas las llamadas reciben una promesa
+// que se resuelve con el historial ya actualizado.
+let _histInflight = null;
+let _histQueued = null;
 function renderHistorySidebar() {
+  if (!_histInflight) {
+    _histInflight = _fetchHistorySidebar().finally(() => { _histInflight = null; });
+    return _histInflight;
+  }
+  if (!_histQueued) {
+    _histQueued = _histInflight.then(() => {
+      _histQueued = null;
+      return renderHistorySidebar();
+    });
+  }
+  return _histQueued;
+}
+
+function _fetchHistorySidebar() {
   const list = document.getElementById('wiz-history-list');
   if (!list) return Promise.resolve(); // siempre existe en el DOM (solo se oculta por CSS bajo lg), esto es defensivo
   return apiFetch(`/api/categories/${CONFIG.slug}/sessions`, { headers: _headers() })
@@ -2468,13 +2489,32 @@ function bindChipButtons(container) {
   });
 }
 
+// Valores de un facet para la ficha ACTUAL. Si la misma consulta (mismo
+// atributo + misma ficha) ya está en curso o se resolvió hace menos de 30 s,
+// se reusa esa respuesta: antes cada re-render de la pantalla volvía a pedir
+// el mismo facet (3-5 veces seguidas en los logs). Si la ficha cambia, la
+// clave cambia y se consulta de nuevo.
+const _facetReqs = new Map(); // clave -> { promise, at }
+function fetchFacetValues(attr) {
+  const sig = Object.keys(ficha).sort().map(k => `${k}=${JSON.stringify(ficha[k] && ficha[k].value)}`).join('&');
+  const key = `${SESSION_ID}|${attr}|${sig}`;
+  const hit = _facetReqs.get(key);
+  if (hit && Date.now() - hit.at < 30000) return hit.promise;
+  const promise = apiFetch(`/api/categories/${CONFIG.slug}/facets/${SESSION_ID}?attr=${encodeURIComponent(attr)}`, { headers: _headers() })
+    .then(r => r && r.ok ? r.json() : null)
+    .then(data => { if (!data) _facetReqs.delete(key); return data; })
+    .catch(err => { _facetReqs.delete(key); throw err; });
+  _facetReqs.set(key, { promise, at: Date.now() });
+  if (_facetReqs.size > 200) _facetReqs.delete(_facetReqs.keys().next().value);
+  return promise;
+}
+
 function refreshFacetsFor(steps) {
   steps.forEach(step => {
     const attr = stepPrimaryAttr(step);
     const meta = SCHEMA.attributes[attr];
     if (meta.type === 'boolean' || meta.type === 'free') return; // sin chips que buscar
-    apiFetch(`/api/categories/${CONFIG.slug}/facets/${SESSION_ID}?attr=${encodeURIComponent(attr)}`, { headers: _headers() })
-      .then(r => r && r.ok ? r.json() : null)
+    fetchFacetValues(attr)
       .then(data => {
         if (!data) return;
         const raw = data.values || [];
@@ -2517,8 +2557,7 @@ function ensureFacetsLoaded(attr) {
   const meta = SCHEMA.attributes[attr];
   if (!meta || meta.type === 'boolean' || meta.type === 'free') return;
   _facetsLoading.add(attr);
-  apiFetch(`/api/categories/${CONFIG.slug}/facets/${SESSION_ID}?attr=${encodeURIComponent(attr)}`, { headers: _headers() })
-    .then(r => r && r.ok ? r.json() : null)
+  fetchFacetValues(attr)
     .then(data => {
       if (!data) return;
       const raw = data.values || [];
@@ -2585,6 +2624,7 @@ function setAgregarEnabled(enabled) {
   btn.classList.toggle('cursor-not-allowed', !enabled);
 }
 
+let _priceSeq = 0;
 function loadPrice() {
   // El primer cálculo de precio del proceso puede demorar bastante (carga en
   // frío de catálogos/tablas) -- sin este estado el panel se ve simplemente
@@ -2597,16 +2637,20 @@ function loadPrice() {
   if (panel) {
     panel.innerHTML = priceSkeletonHtml('Calculando precio estimado...');
   }
+  // Gana la última llamada: si la ficha cambió mientras se calculaba, una
+  // respuesta vieja que llegue tarde no pisa el precio de la ficha actual.
+  const seq = ++_priceSeq;
   apiFetch(`/api/categories/${CONFIG.slug}/price/${SESSION_ID}`, { headers: _headers() })
     .then(r => r && r.ok ? r.json() : null)
     .then(data => {
+      if (seq !== _priceSeq) return;
       priceData = data?.price_data || null;
       cmPriceData = data?.cm_price_data || null;
       cmState.page = 1;
       renderPricePanel();
     })
     .catch(() => {})
-    .finally(() => setAgregarEnabled(true));
+    .finally(() => { if (seq === _priceSeq) setAgregarEnabled(true); });
 }
 
 // ── Panel de precio: Convenio Marco (si existe) es la opción destacada --

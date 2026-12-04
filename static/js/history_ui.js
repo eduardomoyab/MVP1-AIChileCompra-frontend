@@ -80,7 +80,20 @@ function createHistoryUI({ slug, getSessionId, onResume, onDeletedActive, onLoad
 
   // Devuelve la promesa (la usa la pantalla de carga) y avisa con onLoaded
   // para que la página actualice el título del formulario en la barra superior.
+  // Si ya hay una carga en curso, se agenda UNA sola más al terminar en vez
+  // de una por acción (ver renderHistorySidebar en category_wizard.js).
+  let inflight = null;
+  let queued = null;
   function renderSidebar() {
+    if (!inflight) {
+      inflight = fetchSidebar().finally(() => { inflight = null; });
+      return inflight;
+    }
+    if (!queued) queued = inflight.then(() => { queued = null; return renderSidebar(); });
+    return queued;
+  }
+
+  function fetchSidebar() {
     const list = document.getElementById('wiz-history-list');
     if (!list) return Promise.resolve();
     return load()

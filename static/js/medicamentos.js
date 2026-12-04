@@ -1289,10 +1289,27 @@ function facetEndpointFor(attr) {
     : `/api/medicamentos/facets/${SESSION_ID}?attr=${encodeURIComponent(attr)}`;
 }
 
+// Misma idea que fetchFacetValues en category_wizard.js: misma consulta
+// (atributo + ficha) en curso o resuelta hace < 30 s se reusa -- también
+// entre la precarga (prefetchFacets) y la pantalla que la pide después.
+const _facetReqs = new Map();
+function fetchFacetValues(attr) {
+  const sig = JSON.stringify(Object.keys(ficha).sort().map(k => [k, ficha[k] && ficha[k].value !== undefined ? ficha[k].value : ficha[k]]));
+  const key = `${SESSION_ID}|${attr}|${sig}`;
+  const hit = _facetReqs.get(key);
+  if (hit && Date.now() - hit.at < 30000) return hit.promise;
+  const promise = apiFetch(facetEndpointFor(attr), { headers: _headers() })
+    .then(r => r && r.ok ? r.json() : null)
+    .then(data => { if (!data) _facetReqs.delete(key); return data; })
+    .catch(err => { _facetReqs.delete(key); throw err; });
+  _facetReqs.set(key, { promise, at: Date.now() });
+  if (_facetReqs.size > 200) _facetReqs.delete(_facetReqs.keys().next().value);
+  return promise;
+}
+
 function refreshFacetsFor(attrs) {
   attrs.forEach(attr => {
-    apiFetch(facetEndpointFor(attr), { headers: _headers() })
-      .then(r => r && r.ok ? r.json() : null)
+    fetchFacetValues(attr)
       .then(data => {
         if (!data) return;
         facetsCache[attr] = data.values || [];
@@ -1319,8 +1336,7 @@ function refreshFacetsFor(attrs) {
 function prefetchFacets(attrs) {
   attrs.forEach(attr => {
     if (facetsCache[attr]) return; // ya está en caché, no repetir
-    apiFetch(facetEndpointFor(attr), { headers: _headers() })
-      .then(r => r && r.ok ? r.json() : null)
+    fetchFacetValues(attr)
       .then(data => { if (data) facetsCache[attr] = data.values || []; })
       .catch(() => {});
   });

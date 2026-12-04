@@ -156,8 +156,17 @@ document.addEventListener('DOMContentLoaded', () => {
   window.__dUsageReady = fetchUsage();
   // Heartbeat liviano -- detecta una sesión vencida por inactividad (AFK)
   // aunque el usuario no haya vuelto a interactuar todavía, no solo cuando
-  // reintenta una acción.
-  setInterval(fetchUsage, 5 * 60 * 1000);
+  // reintenta una acción. Solo con la pestaña visible: una pestaña olvidada
+  // en segundo plano llamaba al backend cada 5 min día y noche, y no lo
+  // dejaba dormir en Railway (costo). Al volver a la pestaña se consulta
+  // de inmediato si pasó más de un intervalo, así que no se pierde nada.
+  const HEARTBEAT_MS = 5 * 60 * 1000;
+  let lastUsageAt = Date.now();
+  const beat = () => { lastUsageAt = Date.now(); fetchUsage(); };
+  setInterval(() => { if (!document.hidden) beat(); }, HEARTBEAT_MS);
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && Date.now() - lastUsageAt >= HEARTBEAT_MS) beat();
+  });
 });
 
 // ── Estados de carga (compartidos por todas las categorías) ───────

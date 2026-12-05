@@ -1188,7 +1188,7 @@ function renderCMPriceEstimate(data) {
       <p class="text-[12px] text-blue-700 leading-snug">
         ${data.fx_fallback
           ? '⚠ Conversión con valor de referencia — no se pudo consultar el tipo de cambio del día'
-          : `Convertido según <strong>${data.fx_source || 'Banco Central de Chile (vía mindicador.cl)'}</strong> · <strong>$${Math.round(data.fx_rate).toLocaleString('es-CL')} CLP/USD</strong>${data.fx_date ? ` · ${data.fx_date}` : ''}`}
+          : `Convertido según <strong>${data.fx_source || 'Banco Central de Chile'}</strong> · <strong>$${Math.round(data.fx_rate).toLocaleString('es-CL')} CLP/USD</strong>${data.fx_date ? ` · ${data.fx_date}` : ''}`}
       </p>
     </div>`;
 
